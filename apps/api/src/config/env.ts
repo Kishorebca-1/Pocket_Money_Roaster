@@ -14,6 +14,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1).optional().or(z.literal('')),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   MOCK_AI: booleanFromString.default(false),
+  ELEVENLABS_API_KEY: z.string().min(1).optional().or(z.literal('')),
+  ELEVENLABS_VOICE_ID: z.string().min(1).default('JBFqnCBsd6RMkjVDRZzb'),
 });
 
 export interface AppConfig {
@@ -25,6 +27,8 @@ export interface AppConfig {
   geminiApiKey: string | null;
   geminiModel: string;
   mockAi: boolean;
+  elevenLabsApiKey: string | null;
+  elevenLabsVoiceId: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -47,6 +51,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     geminiApiKey: values.GEMINI_API_KEY || null,
     geminiModel: values.GEMINI_MODEL,
     mockAi: values.MOCK_AI,
+    elevenLabsApiKey: values.ELEVENLABS_API_KEY || null,
+    elevenLabsVoiceId: values.ELEVENLABS_VOICE_ID,
   };
 }
 

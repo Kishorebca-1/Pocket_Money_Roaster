@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Clock, HeartHandshake, ShieldAlert } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, Clock, HeartHandshake, Loader2, ShieldAlert, Square, Volume2 } from 'lucide-react';
 import type {
   DashboardSummary,
   FamilyPersona,
@@ -37,6 +37,76 @@ export function PurchaseAdvisorModal({ open, onClose, summary }: PurchaseAdvisor
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PurchaseAdviceResponse | null>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voicePlaying, setVoicePlaying] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const stopVoice = useCallback((): void => {
+    requestIdRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setVoiceLoading(false);
+    setVoicePlaying(false);
+  }, []);
+
+  const playPersonaVoice = useCallback(
+    async (adviceResult: PurchaseAdviceResponse): Promise<void> => {
+      stopVoice();
+      const myRequestId = requestIdRef.current;
+      setVoiceLoading(true);
+      setVoiceError(null);
+      try {
+        const text = `${adviceResult.headline}. ${adviceResult.advice}`;
+        const blob = await financeService.getRoastVoice(text, { persona: adviceResult.persona });
+        if (requestIdRef.current !== myRequestId) return;
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => {
+          if (requestIdRef.current !== myRequestId) return;
+          stopVoice();
+        };
+        audio.onerror = () => {
+          if (requestIdRef.current !== myRequestId) return;
+          stopVoice();
+          setVoiceError('Voice playback unavailable right now.');
+        };
+        setVoiceLoading(false);
+        setVoicePlaying(true);
+        await audio.play();
+      } catch {
+        if (requestIdRef.current !== myRequestId) return;
+        setVoiceLoading(false);
+        setVoicePlaying(false);
+        setVoiceError('Voice playback unavailable right now.');
+      }
+    },
+    [stopVoice],
+  );
+
+  useEffect(() => {
+    if (!open) {
+      stopVoice();
+      return;
+    }
+    if (result) {
+      void playPersonaVoice(result);
+    }
+    return () => {
+      stopVoice();
+    };
+  }, [open, result, playPersonaVoice, stopVoice]);
 
   const daysRemaining = computeDaysRemaining(summary);
 
@@ -186,6 +256,32 @@ export function PurchaseAdvisorModal({ open, onClose, summary }: PurchaseAdvisor
                 <span className="chip bg-white">Daily budget: {formatINR(Math.max(0, result.dailyBudgetAfter))}/day</span>
               </div>
             ) : null}
+            {voiceError ? <p className="text-xs text-red-600">{voiceError}</p> : null}
+            <div className="pt-1">
+              {voiceLoading || voicePlaying ? (
+                <button
+                  type="button"
+                  onClick={stopVoice}
+                  className="btn-secondary btn-sm border-red-200 text-red-700 hover:bg-red-50"
+                >
+                  {voiceLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  )}
+                  {voiceLoading ? 'Stop voice…' : 'Stop voice'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void playPersonaVoice(result)}
+                  className="btn-secondary btn-sm"
+                >
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Listen to {PERSONA_OPTIONS.find((p) => p.value === result.persona)?.label}
+                </button>
+              )}
+            </div>
           </div>
         ) : null}
 

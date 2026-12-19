@@ -4,6 +4,7 @@ import {
   aiMotivationRequestSchema,
   aiRoastRequestSchema,
   purchaseAdviceRequestSchema,
+  roastVoiceRequestSchema,
 } from '@pocket-roast/shared';
 import type { AiController } from '../controllers/aiController.js';
 import { validateBody } from '../middleware/validate.js';
@@ -14,5 +15,6 @@ export function createAiRouter(controller: AiController): Router {
   router.post('/roast', validateBody(aiRoastRequestSchema), controller.roastExpense);
   router.post('/motivation', validateBody(aiMotivationRequestSchema), controller.motivation);
   router.post('/purchase-advice', validateBody(purchaseAdviceRequestSchema), controller.purchaseAdvice);
+  router.post('/roast-voice', validateBody(roastVoiceRequestSchema), controller.roastVoice);
   return router;
 }

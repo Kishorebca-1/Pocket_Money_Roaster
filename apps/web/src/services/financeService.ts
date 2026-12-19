@@ -15,6 +15,8 @@ import type {
   ExpenseImportResult,
   ExpenseInput,
   ExpenseUpdateInput,
+  FamilyPersona,
+  RoastMode,
 } from '@pocket-roast/shared';
 import { apiRequest } from '../lib/api';
 import type { HealthResponse } from '../types';
@@ -85,5 +87,26 @@ export const financeService = {
 
   async getPurchaseAdvice(payload: PurchaseAdviceRequest): Promise<PurchaseAdviceResponse> {
     return apiRequest<PurchaseAdviceResponse>('/api/ai/purchase-advice', { method: 'POST', body: payload });
+  },
+
+  async getRoastVoice(
+    text: string,
+    options?: { language?: string; intensity?: RoastMode; persona?: FamilyPersona },
+  ): Promise<Blob> {
+    const base = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+    const response = await fetch(`${base}/api/ai/roast-voice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        language: options?.language,
+        intensity: options?.intensity,
+        persona: options?.persona,
+      }),
+    });
+    if (!response.ok) {
+      throw new Error('Could not generate roast voice.');
+    }
+    return response.blob();
   },
 };

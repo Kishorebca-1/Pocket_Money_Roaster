@@ -605,7 +605,11 @@ export default function ChatPage(): JSX.Element {
         record is saved{savedHint(user)}.
       </p>
 
-      <RoastPopup analysis={activeRoast?.analysis ?? null} onClose={() => setActiveRoast(null)} />
+      <RoastPopup
+        analysis={activeRoast?.analysis ?? null}
+        intensity={roastMode}
+        onClose={() => setActiveRoast(null)}
+      />
       <PurchaseAdvisorModal
         open={advisorOpen}
         onClose={() => setAdvisorOpen(false)}

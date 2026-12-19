@@ -8,9 +8,12 @@ import {
   type AiMotivationRequestParsed,
   type AiRoastRequestParsed,
   type PurchaseAdviceRequest,
+  type RoastVoiceRequest,
 } from '@pocket-roast/shared';
+import type { AppConfig } from '../config/env.js';
 import type { AiService } from '../services/ai/index.js';
 import { evaluatePurchaseAdvice } from '../services/ai/purchaseAdvisor.js';
+import { synthesizeRoastVoice } from '../services/ai/voice.js';
 import { asyncHandler } from '../utils/http.js';
 
 export interface AiController {
@@ -18,9 +21,10 @@ export interface AiController {
   roastExpense: RequestHandler;
   motivation: RequestHandler;
   purchaseAdvice: RequestHandler;
+  roastVoice: RequestHandler;
 }
 
-export function createAiController(aiService: AiService): AiController {
+export function createAiController(aiService: AiService, config?: AppConfig): AiController {
   return {
     analyzeExpense: asyncHandler(async (req, res) => {
       const input = req.body as AiExpenseRequestParsed;
@@ -47,6 +51,17 @@ export function createAiController(aiService: AiService): AiController {
       const input = req.body as PurchaseAdviceRequest;
       const response = evaluatePurchaseAdvice(input);
       res.status(200).json(purchaseAdviceResponseSchema.parse(response));
+    }),
+
+    roastVoice: asyncHandler(async (req, res) => {
+      const input = req.body as RoastVoiceRequest;
+      if (!config) {
+        res.status(503).json({ error: { code: 'VOICE_NOT_CONFIGURED', message: 'Voice is not configured.' } });
+        return;
+      }
+      const audioBuffer = await synthesizeRoastVoice(input, config);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.status(200).send(audioBuffer);
     }),
   };
 }

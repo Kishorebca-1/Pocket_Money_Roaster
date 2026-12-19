@@ -85,7 +85,7 @@ export function createApp(options: CreateAppOptions): Express {
   app.use('/api', limiters.api);
 
   const optionalAuth = createOptionalAuth({ config, authService, createStoreForUser });
-  app.use('/api/ai', optionalAuth, limiters.ai, createAiRouter(createAiController(aiService)));
+  app.use('/api/ai', optionalAuth, limiters.ai, createAiRouter(createAiController(aiService, config)));
 
   app.use(
     '/api/expenses',

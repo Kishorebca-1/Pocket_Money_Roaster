@@ -409,3 +409,11 @@ export const purchaseAdviceResponseSchema = z.object({
   percentOfRemaining: z.number().nullable(),
 });
 export type PurchaseAdviceResponse = z.infer<typeof purchaseAdviceResponseSchema>;
+
+export const roastVoiceRequestSchema = z.object({
+  text: z.string().trim().min(1, 'Roast text is required.').max(1000),
+  language: z.string().trim().max(32).optional(),
+  intensity: roastModeSchema.optional(),
+  persona: familyPersonaSchema.optional(),
+});
+export type RoastVoiceRequest = z.infer<typeof roastVoiceRequestSchema>;
