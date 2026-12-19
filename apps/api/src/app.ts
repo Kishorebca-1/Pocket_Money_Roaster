@@ -78,7 +78,14 @@ export function createApp(options: CreateAppOptions): Express {
     }),
   );
 
-  app.use(express.json({ limit: '32kb' }));
+  const json32kb = express.json({ limit: '32kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/ai/upload-document') {
+      next();
+      return;
+    }
+    json32kb(req, res, next);
+  });
 
   const limiters = createRateLimiters(config.nodeEnv !== 'test');
   app.get('/api/health', createHealthHandler(config));
