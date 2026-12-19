@@ -19,6 +19,7 @@ const EMPTY_DATA: GuestData = Object.freeze({
   version: GUEST_STORAGE_VERSION,
   expenses: Object.freeze([]) as unknown as Expense[],
   allowance: null,
+  savingsBalance: 0,
   updatedAt: '1970-01-01T00:00:00.000Z',
 });
 
@@ -178,6 +179,14 @@ export function guestSetAllowance(input: AllowanceInput): Allowance {
   };
   mutate((state) => ({ ...state, allowance }));
   return allowance;
+}
+
+export function guestChangeSavings(amount: number, action: 'deposit' | 'withdraw'): number {
+  const current = getGuestSnapshot().savingsBalance;
+  if (action === 'withdraw' && amount > current) throw new Error('You cannot withdraw more than your saved balance.');
+  const nextBalance = Math.round((current + (action === 'deposit' ? amount : -amount)) * 100) / 100;
+  mutate((state) => ({ ...state, savingsBalance: nextBalance }));
+  return nextBalance;
 }
 
 export function guestClearData(): void {

@@ -13,6 +13,8 @@ const envSchema = z.object({
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional().or(z.literal('')),
   GEMINI_API_KEY: z.string().min(1).optional().or(z.literal('')),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  GROK_API_KEY: z.string().min(1).optional().or(z.literal('')),
+  GROK_MODEL: z.string().min(1).default('grok-3-mini'),
   MOCK_AI: booleanFromString.default(false),
   ELEVENLABS_API_KEY: z.string().min(1).optional().or(z.literal('')),
   ELEVENLABS_VOICE_ID: z.string().min(1).default('JBFqnCBsd6RMkjVDRZzb'),
@@ -26,6 +28,8 @@ export interface AppConfig {
   supabasePublishableKey: string | null;
   geminiApiKey: string | null;
   geminiModel: string;
+  grokApiKey: string | null;
+  grokModel: string;
   mockAi: boolean;
   elevenLabsApiKey: string | null;
   elevenLabsVoiceId: string;
@@ -50,6 +54,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     supabasePublishableKey: values.SUPABASE_PUBLISHABLE_KEY || null,
     geminiApiKey: values.GEMINI_API_KEY || null,
     geminiModel: values.GEMINI_MODEL,
+    grokApiKey: values.GROK_API_KEY || null,
+    grokModel: values.GROK_MODEL,
     mockAi: values.MOCK_AI,
     elevenLabsApiKey: values.ELEVENLABS_API_KEY || null,
     elevenLabsVoiceId: values.ELEVENLABS_VOICE_ID,

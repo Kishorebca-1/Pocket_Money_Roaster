@@ -224,6 +224,21 @@ export function createSupabaseAllowanceRepository(client: SupabaseClient): Allow
   };
 }
 
+export function createSupabaseSavingsRepository(client: SupabaseClient): DataStore['savings'] {
+  return {
+    async getBalance(userId) {
+      const { data, error } = await client.from('savings_bank').select('balance').eq('user_id', userId).maybeSingle();
+      if (error) throw dbError('get savings balance', error);
+      return Number(data?.balance ?? 0);
+    },
+    async changeBalance(userId, amount, action) {
+      const { data, error } = await client.rpc('change_savings_balance', { p_user_id: userId, p_amount: amount, p_action: action });
+      if (error) throw dbError('change savings balance', error);
+      return Number(data);
+    },
+  };
+}
+
 /** Creates a DataStore backed by a request-scoped Supabase client carrying the caller's JWT. */
 export function createRequestScopedStore(url: string, publishableKey: string, accessToken: string): DataStore {
   const client = createClient(url, publishableKey, {
@@ -233,6 +248,7 @@ export function createRequestScopedStore(url: string, publishableKey: string, ac
   return {
     expenses: createSupabaseExpenseRepository(client),
     allowances: createSupabaseAllowanceRepository(client),
+    savings: createSupabaseSavingsRepository(client),
   };
 }
 

@@ -7,6 +7,7 @@ import { createAllowanceController } from './controllers/allowanceController.js'
 import { createAiController } from './controllers/aiController.js';
 import { createDashboardController } from './controllers/dashboardController.js';
 import { createExpenseController } from './controllers/expenseController.js';
+import { createSavingsController } from './controllers/savingsController.js';
 import { createHealthHandler } from './controllers/healthController.js';
 import { createSupabaseAuthService, createRequestScopedStore } from './database/supabase.js';
 import type { AuthService, AuthUser, DataStore } from './database/types.js';
@@ -18,6 +19,7 @@ import { createAllowanceRouter } from './routes/allowance.routes.js';
 import { createAiRouter } from './routes/ai.routes.js';
 import { createDashboardRouter } from './routes/dashboard.routes.js';
 import { createExpenseRouter } from './routes/expense.routes.js';
+import { createSavingsRouter } from './routes/savings.routes.js';
 import { createAiProvider, createAiService, type AiProvider, type AiService } from './services/ai/index.js';
 import { AppError, ServiceUnavailableError } from './utils/errors.js';
 import { IdempotencyStore } from './utils/idempotency.js';
@@ -112,6 +114,7 @@ export function createApp(options: CreateAppOptions): Express {
     requireAuth,
     createDashboardRouter(createDashboardController()),
   );
+  app.use('/api/savings', optionalAuth, requireAuth, createSavingsRouter(createSavingsController()));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ logErrors }));

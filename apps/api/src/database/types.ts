@@ -32,9 +32,15 @@ export interface AllowanceRepository {
   upsert(userId: string, input: AllowanceInput): Promise<Allowance>;
 }
 
+export interface SavingsRepository {
+  getBalance(userId: string): Promise<number>;
+  changeBalance(userId: string, amount: number, action: 'deposit' | 'withdraw'): Promise<number>;
+}
+
 export interface DataStore {
   expenses: ExpenseRepository;
   allowances: AllowanceRepository;
+  savings: SavingsRepository;
 }
 
 export interface AuthUser {

@@ -20,6 +20,7 @@ The roast is the hook. The reliable expense tracking is the product.
 - **Allowance management** – daily, weekly, monthly or custom date-range pocket money with IST period boundaries. Unconfigured and inactive periods are handled explicitly.
 - **Dashboard** – Total Pocket Money, Total Spent, Remaining Balance cards plus expense history. No charts or gamification.
 - **Anime Mentor system** – five original anime-inspired mentors with code-drawn SVG avatars and original English dialogue for seven situations. Advice is independent of the expense-recording workflow.
+- **Interactive financial mentor** – a signed-in, one-choice-at-a-time check-in uses the user's allowance and summarized spending categories to build a small weekly action plan. It uses Grok through the server-side `GROK_API_KEY`; without that key the clearly labelled deterministic demo is available.
 - **Music player** – optional, starts disabled, never autoplays. Play/pause, mute, volume, current mood, enable/disable, context-dependent mood selection and an audio manifest documenting licence/provenance. Four original procedurally-generated instrumental loops ship with the app.
 - **Confetti** – only for meaningful positive moments: completed allowance setup, savings milestones and guest-data import.
 - **Security** – Helmet, strict CORS allow-list, 32 kB JSON limit, global and stricter guest-AI rate limits, Zod validation, safe error envelope with request ids, Supabase JWT verification, request-scoped Supabase clients carrying the user's JWT, RLS on both tables, no service-role key anywhere in the repo.
@@ -131,6 +132,8 @@ cp apps/web/.env.example apps/web/.env
 | `SUPABASE_PUBLISHABLE_KEY` | for auth | Supabase **publishable** key (`sb_publishable_…`; legacy anon JWT also works). Never the secret/service-role key. |
 | `GEMINI_API_KEY` | for real AI | Server-side Gemini API key |
 | `GEMINI_MODEL` | no | Default `gemini-3.5-flash-lite` |
+| `GROK_API_KEY` | for interactive financial mentor | Server-side xAI Grok API key; never expose it in frontend variables |
+| `GROK_MODEL` | no | Default `grok-3-mini` |
 | `MOCK_AI` | no | `true` enables the offline demo engine. Every response is labelled `source: "mock"` and shown as “Demo AI (mock) — not Gemini”. |
 
 ### Frontend — `apps/web/.env`

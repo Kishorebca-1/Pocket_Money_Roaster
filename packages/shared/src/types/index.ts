@@ -158,6 +158,7 @@ export interface GuestData {
   version: 1;
   expenses: Expense[];
   allowance: Allowance | null;
+  savingsBalance: number;
   updatedAt: string;
 }
 

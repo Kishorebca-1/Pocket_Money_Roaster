@@ -6,6 +6,32 @@ import { authHeader, createTestContext } from './helpers.js';
 const expenseMessage = 'I spent ₹100 on momos today.';
 
 describe('AI expense endpoint (MOCK_AI, clearly labelled)', () => {
+  it('guides a signed-in student through one financial planning choice at a time', async () => {
+    const { app } = createTestContext();
+    await request(app).put('/api/allowance').set(authHeader()).send({ amount: 4000, periodType: 'monthly' }).expect(200);
+    await request(app).post('/api/expenses').set(authHeader()).send({ amount: 500, description: 'Momos', category: 'Food', date: todayInIST() }).expect(201);
+
+    const start = await request(app).post('/api/ai/financial-coach').set(authHeader()).send({ step: 'start' }).expect(200);
+    expect(start.body.source).toBe('mock');
+    expect(start.body.step).toBe('goal');
+    expect(start.body.message).toContain('₹3500');
+    expect(start.body.options).toHaveLength(4);
+
+    const goal = await request(app).post('/api/ai/financial-coach').set(authHeader()).send({ step: 'goal', goal: 'save' }).expect(200);
+    expect(goal.body.step).toBe('plan');
+    expect(goal.body.options).toHaveLength(3);
+
+    const plan = await request(app).post('/api/ai/financial-coach').set(authHeader()).send({ step: 'plan', answer: 'track' }).expect(200);
+    expect(plan.body.step).toBe('complete');
+    expect(plan.body.options).toHaveLength(0);
+  });
+
+  it('requires authentication and validates financial coach turns', async () => {
+    const { app } = createTestContext();
+    await request(app).post('/api/ai/financial-coach').send({ step: 'start' }).expect(401);
+    await request(app).post('/api/ai/financial-coach').set(authHeader()).send({ step: 'goal' }).expect(400);
+  });
+
   it('extracts and validates a clear guest expense without saving it server-side', async () => {
     const { app } = createTestContext();
     const res = await request(app)

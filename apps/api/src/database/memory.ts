@@ -5,6 +5,7 @@ import type { DataStore, ImportOutcome } from './types.js';
 interface UserState {
   expenses: Expense[];
   allowance: Allowance | null;
+  savingsBalance: number;
 }
 
 function importKey(input: Pick<ExpenseInput, 'amount' | 'description' | 'category' | 'date'>): string {
@@ -28,7 +29,7 @@ export function createMemoryBackend(): MemoryBackend {
   const stateFor = (userId: string): UserState => {
     let state = users.get(userId);
     if (!state) {
-      state = { expenses: [], allowance: null };
+      state = { expenses: [], allowance: null, savingsBalance: 0 };
       users.set(userId, state);
     }
     return state;
@@ -140,6 +141,17 @@ export function createMemoryBackend(): MemoryBackend {
             };
             state.allowance = allowance;
             return allowance;
+          },
+        },
+        savings: {
+          async getBalance(ownerId) { return ownerId === userId ? stateFor(userId).savingsBalance : 0; },
+          async changeBalance(ownerId, amount, action) {
+            if (ownerId !== userId) throw new Error('Savings account not found.');
+            const state = stateFor(userId);
+            const next = Math.round((state.savingsBalance + (action === 'deposit' ? amount : -amount)) * 100) / 100;
+            if (next < 0) throw new Error('Insufficient savings balance.');
+            state.savingsBalance = next;
+            return next;
           },
         },
       };

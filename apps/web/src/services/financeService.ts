@@ -7,6 +7,8 @@ import type {
   DocumentUploadResponse,
   PurchaseAdviceRequest,
   PurchaseAdviceResponse,
+  FinancialCoachRequest,
+  FinancialCoachResponse,
   AiRoastRequest,
   AiRoastResponse,
   Allowance,
@@ -28,6 +30,14 @@ import type { HealthResponse } from '../types';
  * never call fetch directly, which keeps endpoint details in one place.
  */
 export const financeService = {
+  async getSavingsBalance(): Promise<number> {
+    const response = await apiRequest<{ balance: number }>('/api/savings');
+    return response.balance;
+  },
+  async changeSavings(amount: number, action: 'deposit' | 'withdraw'): Promise<number> {
+    const response = await apiRequest<{ balance: number }>('/api/savings', { method: 'POST', body: { amount, action } });
+    return response.balance;
+  },
   async getHealth(): Promise<HealthResponse> {
     return apiRequest<HealthResponse>('/api/health', { token: null });
   },
@@ -89,6 +99,10 @@ export const financeService = {
 
   async getPurchaseAdvice(payload: PurchaseAdviceRequest): Promise<PurchaseAdviceResponse> {
     return apiRequest<PurchaseAdviceResponse>('/api/ai/purchase-advice', { method: 'POST', body: payload });
+  },
+
+  async getFinancialCoachTurn(payload: FinancialCoachRequest): Promise<FinancialCoachResponse> {
+    return apiRequest<FinancialCoachResponse>('/api/ai/financial-coach', { method: 'POST', body: payload });
   },
 
   async uploadDocument(payload: DocumentUploadRequest): Promise<DocumentUploadResponse> {

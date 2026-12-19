@@ -9,7 +9,8 @@ import { SummaryCards } from '../components/dashboard/SummaryCards';
 import { AllowanceSetupModal } from '../components/dashboard/AllowanceSetupModal';
 import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
 import { ExpenseList } from '../components/dashboard/ExpenseList';
-import { MentorPanel } from '../components/dashboard/MentorPanel';
+import { SavingsBank } from '../components/dashboard/SavingsBank';
+import { MentorCoach } from '../components/dashboard/MentorCoach';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { formatINR } from '../lib/format';
 
@@ -147,8 +148,12 @@ export default function DashboardPage(): JSX.Element {
         onSetupAllowance={openAllowanceModal}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[1.35fr_1fr]">
-        <ExpenseList
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <MentorCoach summary={summary} expenses={expenses} />
+        <SavingsBank />
+      </div>
+
+      <ExpenseList
           expenses={expenses}
           isLoading={expensesLoading}
           isError={expensesError}
@@ -158,9 +163,6 @@ export default function DashboardPage(): JSX.Element {
           onDelete={setDeleteTarget}
           onAdd={openAddExpense}
         />
-
-        <MentorPanel summary={summary} />
-      </div>
 
       <AllowanceSetupModal
         open={allowanceOpen}

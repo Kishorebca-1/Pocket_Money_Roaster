@@ -219,6 +219,7 @@ export const guestDataSchema = z.object({
   version: z.literal(GUEST_STORAGE_VERSION),
   expenses: z.array(expenseSchema),
   allowance: allowanceSchema.nullable(),
+  savingsBalance: z.number().nonnegative().default(0),
   updatedAt: z.string(),
 });
 
@@ -239,6 +240,7 @@ export const emptyGuestData = (): GuestData => ({
   version: GUEST_STORAGE_VERSION,
   expenses: [],
   allowance: null,
+  savingsBalance: 0,
   updatedAt: new Date().toISOString(),
 });
 
@@ -409,6 +411,23 @@ export const purchaseAdviceResponseSchema = z.object({
   percentOfRemaining: z.number().nullable(),
 });
 export type PurchaseAdviceResponse = z.infer<typeof purchaseAdviceResponseSchema>;
+
+export const financialCoachRequestSchema = z.object({
+  step: z.enum(['start', 'goal', 'plan']),
+  answer: z.string().trim().max(240).optional(),
+  goal: z.enum(['save', 'essentials', 'reduce_spending', 'plan_purchase']).optional(),
+}).superRefine((value, ctx) => {
+  if (value.step === 'goal' && !value.goal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['goal'], message: 'Choose a goal to continue.' });
+  if (value.step !== 'goal' && value.goal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['goal'], message: 'A goal is only accepted in the goal step.' });
+});
+export const financialCoachResponseSchema = z.object({
+  step: z.enum(['goal', 'plan', 'complete']),
+  message: z.string().trim().min(1).max(900),
+  options: z.array(z.object({ id: z.string().min(1).max(32), label: z.string().trim().min(1).max(100) })).max(4),
+  source: z.enum(['grok', 'mock']),
+});
+export type FinancialCoachRequest = z.infer<typeof financialCoachRequestSchema>;
+export type FinancialCoachResponse = z.infer<typeof financialCoachResponseSchema>;
 
 export const roastVoiceRequestSchema = z.object({
   text: z.string().trim().min(1, 'Roast text is required.').max(1000),

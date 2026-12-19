@@ -21,6 +21,7 @@ import {
   guestCreateExpense,
   guestDeleteExpense,
   guestSetAllowance,
+  guestChangeSavings,
   guestUpdateExpense,
   sortExpenses,
   subscribeGuestData,
@@ -183,6 +184,22 @@ export function useFinanceActions(): FinanceActions {
       const result = await financeService.importGuestData(payload);
       await queryClient.invalidateQueries();
       return result;
+    },
+  };
+}
+
+export function useSavingsBalance() {
+  const { user } = useAuth();
+  const guestData = useGuestData();
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ['finance', user?.id, 'savings'], queryFn: financeService.getSavingsBalance, enabled: Boolean(user) });
+  const mutation = useMutation({ mutationFn: (input: { amount: number; action: 'deposit' | 'withdraw' }) => financeService.changeSavings(input.amount, input.action), onSuccess: (balance) => queryClient.setQueryData(['finance', user?.id, 'savings'], balance) });
+  return {
+    balance: user ? query.data ?? 0 : guestData.savingsBalance,
+    isLoading: Boolean(user) && query.isLoading,
+    async change(amount: number, action: 'deposit' | 'withdraw') {
+      if (user) return mutation.mutateAsync({ amount, action });
+      return guestChangeSavings(amount, action);
     },
   };
 }
