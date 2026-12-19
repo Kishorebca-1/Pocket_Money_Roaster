@@ -417,3 +417,29 @@ export const roastVoiceRequestSchema = z.object({
   persona: familyPersonaSchema.optional(),
 });
 export type RoastVoiceRequest = z.infer<typeof roastVoiceRequestSchema>;
+
+export const documentUploadRequestSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+  base64Data: z.string().min(1).max(6_000_000),
+  language: aiLanguageSchema.default('auto'),
+  roastMode: roastModeSchema.default('savage'),
+});
+export type DocumentUploadRequest = z.infer<typeof documentUploadRequestSchema>;
+
+export const extractedDocumentItemSchema = z.object({
+  amount: z.number().finite().positive().max(LIMITS.maxAmount),
+  description: z.string().trim().min(1).max(LIMITS.maxDescriptionLength),
+  category: categorySchema,
+  date: isoDateSchema,
+});
+export type ExtractedDocumentItem = z.infer<typeof extractedDocumentItemSchema>;
+
+export const documentUploadResponseSchema = z.object({
+  source: z.enum(['gemini', 'mock']),
+  items: z.array(extractedDocumentItemSchema),
+  saved: z.boolean(),
+  roast: z.string(),
+  saving_tip: z.string(),
+});
+export type DocumentUploadResponse = z.infer<typeof documentUploadResponseSchema>;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Eraser, Flame, FlaskConical, HeartHandshake, Plus, SendHorizontal } from 'lucide-react';
+import { AlertTriangle, Eraser, Flame, FlaskConical, HeartHandshake, Paperclip, Plus, SendHorizontal } from 'lucide-react';
 import {
   AI_LANGUAGE_OPTIONS,
   LIMITS,
@@ -143,6 +143,7 @@ export default function ChatPage(): JSX.Element {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const health = useQuery({
     queryKey: ['health'],
@@ -406,6 +407,110 @@ export default function ChatPage(): JSX.Element {
 
   const aiMode = health.data?.ai.mode;
 
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy) return;
+
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const;
+    type AllowedMime = (typeof allowedTypes)[number];
+    if (!allowedTypes.includes(file.type as AllowedMime)) {
+      toast.error('Please upload a PDF bank statement or a JPG/PNG/WebP slip.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      toast.error('Please upload a file smaller than 4 MB.');
+      return;
+    }
+
+    setBusy(true);
+    setTypingLabel(file.type === 'application/pdf' ? 'Reading your bank statement…' : 'Scanning your payment slip…');
+
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = result.indexOf(',');
+          resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+
+      const response = await financeService.uploadDocument({
+        fileName: file.name,
+        mimeType: file.type as AllowedMime,
+        base64Data,
+        language,
+        roastMode,
+      });
+
+      let saved = response.saved;
+      const savedLocally = !user;
+
+      if (!user && response.items.length > 0) {
+        for (const item of response.items) {
+          guestCreateExpense(item);
+        }
+        saved = true;
+      }
+
+      if (user && response.saved) {
+        await queryClient.invalidateQueries({ queryKey: ['finance'] });
+      }
+
+      const firstItem = response.items[0];
+      const totalAmount = response.items.reduce((sum, item) => sum + item.amount, 0);
+      const summaryDesc =
+        response.items.length > 1
+          ? `${response.items.length} expenses from ${file.name}`
+          : firstItem?.description ?? file.name;
+
+      const assistantAnalysis: AiExpenseAnalysis = {
+        intent: response.items.length > 0 ? 'expense' : 'not_expense',
+        amount: response.items.length > 0 ? Math.round(totalAmount * 100) / 100 : null,
+        description: response.items.length > 0 ? summaryDesc : null,
+        category: response.items.length === 1 && firstItem ? firstItem.category : 'Other',
+        expense_date: firstItem?.date ?? null,
+        detected_language: 'english',
+        detected_script: 'latin',
+        roast: response.roast,
+        saving_tip: response.saving_tip,
+        confidence: 0.95,
+        clarification: null,
+      };
+
+      const userMsgId = newMessageId();
+      const assistantMsgId = newMessageId();
+      setItems((prev) => [
+        ...prev,
+        { id: userMsgId, role: 'user', text: `Uploaded ${file.name}`, createdAt: new Date().toISOString() },
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          analysis: assistantAnalysis,
+          expense: null,
+          source: response.source,
+          saved,
+          savedLocally,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      setActiveRoast({ id: assistantMsgId, analysis: assistantAnalysis });
+      if (saved && response.items.length > 0) {
+        toast.success(
+          `Added ${response.items.length} expense${response.items.length > 1 ? 's' : ''} (${formatINR(totalAmount)}) to your dashboard.`,
+        );
+      }
+    } catch (err) {
+      toast.error(apiErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -566,6 +671,24 @@ export default function ChatPage(): JSX.Element {
             Tell me what you spent money on
           </label>
           <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(event) => void handleFileUpload(event)}
+              aria-label="Upload bank statement PDF or payment slip image"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy}
+              className="btn-secondary h-[46px] w-[46px] shrink-0 !p-0"
+              aria-label="Upload PDF statement or receipt image"
+              title="Upload PDF statement or JPG/PNG slip"
+            >
+              <Paperclip className="h-4 w-4" aria-hidden="true" />
+            </button>
             <textarea
               id="chat-input"
               ref={inputRef}
