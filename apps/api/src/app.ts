@@ -1,0 +1,112 @@
+import express, { type Express } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { LIMITS } from '@pocket-roast/shared';
+import { isSupabaseConfigured, type AppConfig } from './config/env.js';
+import { createAllowanceController } from './controllers/allowanceController.js';
+import { createAiController } from './controllers/aiController.js';
+import { createDashboardController } from './controllers/dashboardController.js';
+import { createExpenseController } from './controllers/expenseController.js';
+import { createHealthHandler } from './controllers/healthController.js';
+import { createSupabaseAuthService, createRequestScopedStore } from './database/supabase.js';
+import type { AuthService, AuthUser, DataStore } from './database/types.js';
+import { createOptionalAuth, requireAuth } from './middleware/auth.js';
+import { createErrorHandler, notFoundHandler } from './middleware/error.js';
+import { createRateLimiters } from './middleware/rateLimit.js';
+import { requestIdMiddleware } from './middleware/requestId.js';
+import { createAllowanceRouter } from './routes/allowance.routes.js';
+import { createAiRouter } from './routes/ai.routes.js';
+import { createDashboardRouter } from './routes/dashboard.routes.js';
+import { createExpenseRouter } from './routes/expense.routes.js';
+import { createAiProvider, createAiService, type AiProvider, type AiService } from './services/ai/index.js';
+import { AppError, ServiceUnavailableError } from './utils/errors.js';
+import { IdempotencyStore } from './utils/idempotency.js';
+
+export interface CreateAppOptions {
+  config: AppConfig;
+  /** Override the AI provider (tests inject the mock provider). */
+  aiProvider?: AiProvider;
+  /** Override the whole AI service. */
+  aiService?: AiService;
+  /** Override JWT verification (tests use a fake verifier). */
+  authService?: AuthService;
+  /** Override request-scoped DataStore creation (tests use an in-memory backend). */
+  createStoreForUser?: (user: AuthUser, accessToken: string) => DataStore;
+  idempotency?: IdempotencyStore;
+}
+
+export function createApp(options: CreateAppOptions): Express {
+  const { config } = options;
+  const logErrors = config.nodeEnv !== 'test';
+  const idempotency = options.idempotency ?? new IdempotencyStore(LIMITS.idempotencyTtlMs);
+  const aiService = options.aiService ?? createAiService(options.aiProvider ?? createAiProvider(config), idempotency);
+
+  const supabaseReady = isSupabaseConfigured(config);
+  const authService: AuthService =
+    options.authService ??
+    (supabaseReady
+      ? createSupabaseAuthService(config.supabaseUrl!, config.supabasePublishableKey!)
+      : { async verifyToken() { return null; } });
+
+  const createStoreForUser: (user: AuthUser, accessToken: string) => DataStore =
+    options.createStoreForUser ??
+    ((_user, accessToken) => {
+      if (!supabaseReady) {
+        throw new ServiceUnavailableError('AUTH_NOT_CONFIGURED', 'Sign-in is not configured on this server.');
+      }
+      return createRequestScopedStore(config.supabaseUrl!, config.supabasePublishableKey!, accessToken);
+    });
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(requestIdMiddleware);
+
+  const allowedOrigins = new Set(config.clientOrigins);
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new AppError(403, 'CORS_NOT_ALLOWED', 'This origin is not allowed to access the API.'));
+      },
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
+      maxAge: 600,
+    }),
+  );
+
+  app.use(express.json({ limit: '32kb' }));
+
+  const limiters = createRateLimiters(config.nodeEnv !== 'test');
+  app.get('/api/health', createHealthHandler(config));
+  app.use('/api', limiters.api);
+
+  const optionalAuth = createOptionalAuth({ config, authService, createStoreForUser });
+  app.use('/api/ai', optionalAuth, limiters.ai, createAiRouter(createAiController(aiService)));
+
+  app.use(
+    '/api/expenses',
+    optionalAuth,
+    requireAuth,
+    createExpenseRouter(createExpenseController(idempotency)),
+  );
+  app.use(
+    '/api/allowance',
+    optionalAuth,
+    requireAuth,
+    createAllowanceRouter(createAllowanceController()),
+  );
+  app.use(
+    '/api/dashboard',
+    optionalAuth,
+    requireAuth,
+    createDashboardRouter(createDashboardController()),
+  );
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler({ logErrors }));
+  return app;
+}

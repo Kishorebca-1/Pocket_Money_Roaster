@@ -1,0 +1,42 @@
+import type { RequestHandler } from 'express';
+import {
+  aiExpenseResponseSchema,
+  aiMotivationResponseSchema,
+  aiRoastResponseSchema,
+  type AiExpenseRequestParsed,
+  type AiMotivationRequestParsed,
+  type AiRoastRequestParsed,
+} from '@pocket-roast/shared';
+import type { AiService } from '../services/ai/index.js';
+import { asyncHandler } from '../utils/http.js';
+
+export interface AiController {
+  analyzeExpense: RequestHandler;
+  roastExpense: RequestHandler;
+  motivation: RequestHandler;
+}
+
+export function createAiController(aiService: AiService): AiController {
+  return {
+    analyzeExpense: asyncHandler(async (req, res) => {
+      const input = req.body as AiExpenseRequestParsed;
+      const response = await aiService.analyzeExpense(input, {
+        user: req.user ?? null,
+        store: req.store ?? null,
+      });
+      res.status(200).json(aiExpenseResponseSchema.parse(response));
+    }),
+
+    roastExpense: asyncHandler(async (req, res) => {
+      const input = req.body as AiRoastRequestParsed;
+      const response = await aiService.roastExpense(input);
+      res.status(200).json(aiRoastResponseSchema.parse(response));
+    }),
+
+    motivation: asyncHandler(async (req, res) => {
+      const input = req.body as AiMotivationRequestParsed;
+      const response = aiService.getMotivation(input);
+      res.status(200).json(aiMotivationResponseSchema.parse(response));
+    }),
+  };
+}

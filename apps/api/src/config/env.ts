@@ -1,0 +1,59 @@
+import { z } from 'zod';
+
+const booleanFromString = z
+  .union([z.boolean(), z.string()])
+  .transform((value) => (typeof value === 'boolean' ? value : ['true', '1', 'yes', 'on'].includes(value.toLowerCase())))
+  .pipe(z.boolean());
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
+  SUPABASE_URL: z.string().url().optional().or(z.literal('')),
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional().or(z.literal('')),
+  GEMINI_API_KEY: z.string().min(1).optional().or(z.literal('')),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  MOCK_AI: booleanFromString.default(false),
+});
+
+export interface AppConfig {
+  nodeEnv: 'development' | 'test' | 'production';
+  port: number;
+  clientOrigins: string[];
+  supabaseUrl: string | null;
+  supabasePublishableKey: string | null;
+  geminiApiKey: string | null;
+  geminiModel: string;
+  mockAi: boolean;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    throw new Error(`Invalid environment configuration: ${issues}`);
+  }
+  const values = parsed.data;
+  const origins = values.CLIENT_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return {
+    nodeEnv: values.NODE_ENV,
+    port: values.PORT,
+    clientOrigins: origins.length > 0 ? origins : ['http://localhost:5173'],
+    supabaseUrl: values.SUPABASE_URL || null,
+    supabasePublishableKey: values.SUPABASE_PUBLISHABLE_KEY || null,
+    geminiApiKey: values.GEMINI_API_KEY || null,
+    geminiModel: values.GEMINI_MODEL,
+    mockAi: values.MOCK_AI,
+  };
+}
+
+export function isSupabaseConfigured(config: AppConfig): boolean {
+  return Boolean(config.supabaseUrl && config.supabasePublishableKey);
+}
+
+export function isGeminiConfigured(config: AppConfig): boolean {
+  return Boolean(config.geminiApiKey);
+}

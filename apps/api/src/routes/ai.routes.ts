@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import {
+  aiExpenseRequestSchema,
+  aiMotivationRequestSchema,
+  aiRoastRequestSchema,
+} from '@pocket-roast/shared';
+import type { AiController } from '../controllers/aiController.js';
+import { validateBody } from '../middleware/validate.js';
+
+export function createAiRouter(controller: AiController): Router {
+  const router = Router();
+  router.post('/expense', validateBody(aiExpenseRequestSchema), controller.analyzeExpense);
+  router.post('/roast', validateBody(aiRoastRequestSchema), controller.roastExpense);
+  router.post('/motivation', validateBody(aiMotivationRequestSchema), controller.motivation);
+  return router;
+}

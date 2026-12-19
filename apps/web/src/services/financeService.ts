@@ -1,0 +1,83 @@
+import type {
+  AiExpenseRequest,
+  AiExpenseResponse,
+  AiMotivationRequest,
+  AiMotivationResponse,
+  AiRoastRequest,
+  AiRoastResponse,
+  Allowance,
+  AllowanceInput,
+  DashboardSummary,
+  Expense,
+  ExpenseImportPayload,
+  ExpenseImportResult,
+  ExpenseInput,
+  ExpenseUpdateInput,
+} from '@pocket-roast/shared';
+import { apiRequest } from '../lib/api';
+import type { HealthResponse } from '../types';
+
+/**
+ * Thin, typed wrappers around the Pocket Roast REST API. UI components and hooks
+ * never call fetch directly, which keeps endpoint details in one place.
+ */
+export const financeService = {
+  async getHealth(): Promise<HealthResponse> {
+    return apiRequest<HealthResponse>('/api/health', { token: null });
+  },
+
+  async listExpenses(): Promise<Expense[]> {
+    const response = await apiRequest<{ expenses: Expense[] }>('/api/expenses');
+    return response.expenses;
+  },
+
+  async createExpense(input: ExpenseInput, idempotencyKey: string): Promise<Expense> {
+    const response = await apiRequest<{ expense: Expense }>('/api/expenses', {
+      method: 'POST',
+      body: input,
+      idempotencyKey,
+    });
+    return response.expense;
+  },
+
+  async updateExpense(id: string, patch: ExpenseUpdateInput): Promise<Expense> {
+    const response = await apiRequest<{ expense: Expense }>(`/api/expenses/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: patch,
+    });
+    return response.expense;
+  },
+
+  async deleteExpense(id: string): Promise<void> {
+    await apiRequest<{ deleted: boolean }>(`/api/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async getDashboardSummary(): Promise<DashboardSummary> {
+    return apiRequest<DashboardSummary>('/api/dashboard/summary');
+  },
+
+  async setAllowance(input: AllowanceInput): Promise<Allowance> {
+    const response = await apiRequest<{ allowance: Allowance }>('/api/allowance', { method: 'PUT', body: input });
+    return response.allowance;
+  },
+
+  async importGuestData(payload: ExpenseImportPayload): Promise<ExpenseImportResult> {
+    const response = await apiRequest<{ result: ExpenseImportResult }>('/api/expenses/import', {
+      method: 'POST',
+      body: payload,
+    });
+    return response.result;
+  },
+
+  async analyzeExpense(payload: AiExpenseRequest): Promise<AiExpenseResponse> {
+    return apiRequest<AiExpenseResponse>('/api/ai/expense', { method: 'POST', body: payload });
+  },
+
+  async roastExpense(payload: AiRoastRequest): Promise<AiRoastResponse> {
+    return apiRequest<AiRoastResponse>('/api/ai/roast', { method: 'POST', body: payload });
+  },
+
+  async getMotivation(payload: AiMotivationRequest): Promise<AiMotivationResponse> {
+    return apiRequest<AiMotivationResponse>('/api/ai/motivation', { method: 'POST', body: payload });
+  },
+};

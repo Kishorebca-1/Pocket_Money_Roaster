@@ -1,0 +1,504 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Eraser, FlaskConical, Plus, SendHorizontal } from 'lucide-react';
+import {
+  AI_LANGUAGE_OPTIONS,
+  LIMITS,
+  ROAST_MODE_OPTIONS,
+  type AiExpenseAnalysis,
+  type AiExpenseRequest,
+  type AiLanguage,
+  type AiRoastRequest,
+  type AiRoastResponse,
+  type Expense,
+  type ExpenseInput,
+  type RoastMode,
+} from '@pocket-roast/shared';
+import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
+import { useFinanceActions } from '../hooks/useFinance';
+import { apiErrorMessage, isAbortError } from '../lib/api';
+import { formatExpenseDate, formatINR } from '../lib/format';
+import { guestCreateExpense } from '../store/guestStore';
+import { financeService } from '../services/financeService';
+import { newIdempotencyKey } from '../lib/idempotency';
+import { ChatItemView } from '../components/chat/ChatItemView';
+import { TypingIndicator } from '../components/chat/TypingIndicator';
+import type { ChatErrorItem, ChatItem } from '../types';
+import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
+import { PiggyMark } from '../components/ui/Logo';
+
+const SUGGESTIONS: Record<AiLanguage, string[]> = {
+  auto: [
+    'I spent ₹100 on momos today.',
+    'Maine 250 rupaye ka hoodie kharida',
+    'Ami aaj 120 taka diye biryani kheyechi',
+    'আজ ৫০ টাকায় রিকশায় গেলাম',
+  ],
+  hinglish: [
+    'Aaj 100 rupaye ki momos khai',
+    'Maine 250 rupaye ka hoodie kharida',
+    'Kal auto mein 60 rupaye kharch kiye',
+    'Aaj 40 rupaye ki chai aur samosa liya',
+  ],
+  banglish: [
+    'Ami aaj 100 taka diye momos kheyechi',
+    'Aaj 120 taka diye biryani kinlam',
+    'Kal 40 taka auto bhara diyechi',
+    'Ami 250 taka diye ekta t-shirt kinlam',
+  ],
+  bengali: [
+    'আজ ১০০ টাকায় মোমো খেলাম',
+    'কাল ৫০ টাকায় রিকশায় গেলাম',
+    'আজ ১২০ টাকায় বিরিয়ানি কিনলাম',
+    'আমি ২৫০ টাকায় একটা টি-শার্ট কিনেছি',
+  ],
+};
+
+function newMessageId(): string {
+  return newIdempotencyKey('m');
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function analysisFromRoast(expense: Expense, response: AiRoastResponse): AiExpenseAnalysis {
+  return {
+    intent: 'expense',
+    amount: expense.amount,
+    description: expense.description,
+    category: expense.category,
+    expense_date: expense.date,
+    detected_language: response.detected_language,
+    detected_script: response.detected_language === 'bengali' ? 'bengali' : 'latin',
+    roast: response.roast,
+    saving_tip: response.saving_tip,
+    confidence: 1,
+    clarification: null,
+  };
+}
+
+export default function ChatPage(): JSX.Element {
+  const { user } = useAuth();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const actions = useFinanceActions();
+
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [input, setInput] = useState('');
+  const [language, setLanguage] = useState<AiLanguage>('auto');
+  const [roastMode, setRoastMode] = useState<RoastMode>('savage');
+  const [busy, setBusy] = useState(false);
+  const [typingLabel, setTypingLabel] = useState('Pocket Roast AI is judging your spending');
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualPending, setManualPending] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const health = useQuery({
+    queryKey: ['health'],
+    queryFn: () => financeService.getHealth(),
+    staleTime: 60_000,
+    retry: 0,
+  });
+
+  const suggestions = useMemo(() => SUGGESTIONS[language], [language]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [items, busy]);
+
+  function appendItem(item: ChatItem): void {
+    setItems((current) => [...current, item]);
+  }
+
+  async function runExpenseRequest(payload: AiExpenseRequest, userText: string): Promise<void> {
+    setBusy(true);
+    setTypingLabel('Pocket Roast AI is judging your spending');
+    try {
+      const response = await financeService.analyzeExpense(payload);
+      const { analysis } = response;
+      let saved = response.saved;
+      let expense = response.expense;
+      let savedLocally = false;
+
+      if (!user && analysis.intent === 'expense' && analysis.amount !== null && analysis.description && analysis.category && analysis.expense_date) {
+        const localKey = payload.idempotencyKey ?? newIdempotencyKey('local');
+        try {
+          expense = guestCreateExpense(
+            {
+              amount: analysis.amount,
+              description: analysis.description,
+              category: analysis.category,
+              date: analysis.expense_date,
+            },
+            { id: `guest-${localKey}`, source: 'chat' },
+          );
+          saved = true;
+          savedLocally = true;
+        } catch (storageError) {
+          saved = false;
+          expense = null;
+          toast.error(storageError instanceof Error ? storageError.message : 'Could not save the expense on this device.');
+        }
+      }
+
+      appendItem({
+        id: newMessageId(),
+        role: 'assistant',
+        createdAt: new Date().toISOString(),
+        analysis,
+        source: response.source,
+        saved,
+        expense,
+        savedLocally,
+      });
+
+      if (user && saved) void queryClient.invalidateQueries({ queryKey: ['finance'] });
+    } catch (error) {
+      if (isAbortError(error)) return;
+      appendItem({
+        id: newMessageId(),
+        role: 'error',
+        createdAt: new Date().toISOString(),
+        message: apiErrorMessage(error),
+        retry: { kind: 'expense', payload, userText },
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runRoastRetry(payload: AiRoastRequest, expense: Expense, savedLocally: boolean): Promise<void> {
+    setBusy(true);
+    setTypingLabel('Pocket Roast AI is warming up the roast');
+    try {
+      const response = await financeService.roastExpense(payload);
+      appendItem({
+        id: newMessageId(),
+        role: 'assistant',
+        createdAt: new Date().toISOString(),
+        analysis: analysisFromRoast(expense, response),
+        source: response.source,
+        saved: true,
+        expense,
+        savedLocally,
+      });
+    } catch (error) {
+      if (isAbortError(error)) return;
+      appendItem({
+        id: newMessageId(),
+        role: 'error',
+        createdAt: new Date().toISOString(),
+        message: `Expense saved${savedLocally ? ' on this device' : ''}, but the roast failed: ${apiErrorMessage(error)}`,
+        retry: { kind: 'roast', payload, expense, savedLocally },
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSend(textOverride?: string): Promise<void> {
+    if (busy) return;
+    const text = (textOverride ?? input).trim();
+    if (!text) return;
+    if (text.length > LIMITS.maxMessageLength) {
+      toast.error(`Keep it under ${LIMITS.maxMessageLength} characters — wallets have short attention spans.`);
+      return;
+    }
+    const payload: AiExpenseRequest = {
+      message: text,
+      language,
+      roastMode,
+      idempotencyKey: newIdempotencyKey('chat'),
+    };
+    appendItem({ id: newMessageId(), role: 'user', text, createdAt: new Date().toISOString() });
+    setInput('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
+    await runExpenseRequest(payload, text);
+  }
+
+  async function handleRetryError(item: ChatErrorItem): Promise<void> {
+    if (busy) return;
+    setRetryingId(item.id);
+    setItems((current) => current.filter((entry) => entry.id !== item.id));
+    try {
+      if (item.retry.kind === 'expense') await runExpenseRequest(item.retry.payload, item.retry.userText);
+      else await runRoastRetry(item.retry.payload, item.retry.expense, item.retry.savedLocally);
+    } finally {
+      setRetryingId(null);
+    }
+  }
+
+  async function handleManualSubmit(inputValues: ExpenseInput, meta: { idempotencyKey: string }): Promise<void> {
+    setManualPending(true);
+    setManualError(null);
+    try {
+      const expense = await actions.createExpense(inputValues, { idempotencyKey: meta.idempotencyKey, source: 'manual' });
+      const savedLocally = !user;
+      setManualOpen(false);
+      appendItem({
+        id: newMessageId(),
+        role: 'user',
+        text: `Quick add: ${formatINR(expense.amount)} — ${expense.description} (${expense.category}, ${formatExpenseDate(expense.date)})`,
+        createdAt: new Date().toISOString(),
+      });
+
+      const roastPayload: AiRoastRequest = {
+        amount: expense.amount,
+        description: expense.description,
+        category: expense.category,
+        date: expense.date,
+        language,
+        roastMode,
+      };
+      setBusy(true);
+      setTypingLabel('Pocket Roast AI is warming up the roast');
+      try {
+        const roast = await financeService.roastExpense(roastPayload);
+        appendItem({
+          id: newMessageId(),
+          role: 'assistant',
+          createdAt: new Date().toISOString(),
+          analysis: analysisFromRoast(expense, roast),
+          source: roast.source,
+          saved: true,
+          expense,
+          savedLocally,
+        });
+      } catch (roastError) {
+        if (isAbortError(roastError)) return;
+        appendItem({
+          id: newMessageId(),
+          role: 'error',
+          createdAt: new Date().toISOString(),
+          message: `Expense saved${savedLocally ? ' on this device' : ''}, but the roast failed: ${apiErrorMessage(roastError)}`,
+          retry: { kind: 'roast', payload: roastPayload, expense, savedLocally },
+        });
+      } finally {
+        setBusy(false);
+      }
+    } catch (error) {
+      if (isAbortError(error)) return;
+      setManualError(apiErrorMessage(error));
+    } finally {
+      setManualPending(false);
+    }
+  }
+
+  function handleComposerSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    void handleSend();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void handleSend();
+    }
+  }
+
+  const aiMode = health.data?.ai.mode;
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="section-eyebrow">Roast my spending</p>
+          <h1 className="mt-1 text-balance text-2xl font-extrabold sm:text-3xl">What did your wallet do today?</h1>
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-navy-500">
+            Type it naturally — amount, what you bought and when. Clear expenses are saved automatically, roasted, and
+            paired with one saving tip.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-2.5">
+          <div>
+            <label htmlFor="chat-language" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-navy-400">
+              Language
+            </label>
+            <select
+              id="chat-language"
+              className="select !w-auto !py-2 text-xs"
+              value={language}
+              onChange={(event) => setLanguage(event.target.value as AiLanguage)}
+              disabled={busy}
+            >
+              {AI_LANGUAGE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value} title={option.hint}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="chat-roast-mode" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-navy-400">
+              Roast mode
+            </label>
+            <select
+              id="chat-roast-mode"
+              className="select !w-auto !py-2 text-xs"
+              value={roastMode}
+              onChange={(event) => setRoastMode(event.target.value as RoastMode)}
+              disabled={busy}
+            >
+              {ROAST_MODE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value} title={option.description}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="btn-secondary !py-2 text-xs" onClick={() => setManualOpen(true)} disabled={busy}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Quick add
+          </button>
+          {items.length > 0 ? (
+            <button
+              type="button"
+              className="btn-ghost !px-2.5 !py-2 text-xs"
+              onClick={() => setItems([])}
+              disabled={busy}
+              aria-label="Clear chat history for this session"
+              title="Clear chat"
+            >
+              <Eraser className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {aiMode === 'mock' ? (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-sun-200 bg-sun-50 p-3.5 text-sm text-navy-700" role="status">
+          <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-sun-600" aria-hidden="true" />
+          <p>
+            <span className="font-bold">Demo AI mode (MOCK_AI=true).</span> Replies are simulated by the offline mock
+            engine and labelled “Demo AI (mock)” — they are not generated by Gemini.
+          </p>
+        </div>
+      ) : null}
+
+      {aiMode === 'unconfigured' ? (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800" role="alert">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+          <p>
+            <span className="font-bold">Gemini is not configured on the API server.</span> Add <code className="rounded bg-white/60 px-1">GEMINI_API_KEY</code> to{' '}
+            <code className="rounded bg-white/60 px-1">apps/api/.env</code> (or set <code className="rounded bg-white/60 px-1">MOCK_AI=true</code> for labelled demo mode). Sending a message will show a clear error until then.
+          </p>
+        </div>
+      ) : null}
+
+      <section className="card flex flex-col overflow-hidden" aria-label="Expense chat">
+        <div
+          ref={scrollRef}
+          className="thin-scrollbar flex max-h-[56vh] min-h-[380px] flex-1 flex-col gap-4 overflow-y-auto scroll-smooth p-4 sm:p-5"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
+          {items.length === 0 && !busy ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-2 py-6 text-center">
+              <PiggyMark className="h-14 w-14 animate-float" />
+              <h2 className="mt-4 font-display text-xl font-extrabold text-navy sm:text-2xl">Say it like you would text a friend.</h2>
+              <p className="mt-1.5 max-w-md text-sm leading-relaxed text-navy-500">
+                Every clear expense gets recorded, roasted and paired with exactly one saving tip. Tap an example or type
+                your own below.
+              </p>
+              <div className="mt-5 flex w-full max-w-xl flex-wrap justify-center gap-2" role="group" aria-label="Example expense messages">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => void handleSend(suggestion)}
+                    disabled={busy}
+                    className="rounded-2xl border border-navy-100 bg-navy-50/70 px-3.5 py-2 text-left text-sm font-medium text-navy-700 transition hover:border-royal-200 hover:bg-royal-50 disabled:opacity-50"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-4 text-[11px] text-navy-400">Examples only — your roasts are generated fresh for each message.</p>
+            </div>
+          ) : (
+            items.map((item) => (
+              <ChatItemView key={item.id} item={item} onRetry={(errorItem) => void handleRetryError(errorItem)} retrying={retryingId === item.id} />
+            ))
+          )}
+          {busy ? <TypingIndicator label={typingLabel} /> : null}
+        </div>
+
+        <form onSubmit={handleComposerSubmit} className="border-t border-navy-100 bg-white p-3 sm:p-4">
+          <label htmlFor="chat-input" className="sr-only">
+            Tell me what you spent money on
+          </label>
+          <div className="flex items-end gap-2">
+            <textarea
+              id="chat-input"
+              ref={inputRef}
+              rows={1}
+              value={input}
+              readOnly={busy}
+              onChange={(event) => {
+                setInput(event.target.value);
+                const el = event.currentTarget;
+                el.style.height = 'auto';
+                el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder="Tell me what you spent money on..."
+              maxLength={LIMITS.maxMessageLength}
+              className="input max-h-[140px] min-h-[46px] flex-1 resize-none py-3 leading-relaxed"
+              aria-describedby="chat-input-hint"
+            />
+            <button
+              type="submit"
+              className="btn-primary h-[46px] w-[46px] shrink-0 !p-0"
+              disabled={busy || input.trim().length === 0}
+              aria-label="Send expense message"
+            >
+              <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div id="chat-input-hint" className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-navy-400">
+            <span>Enter to send · Shift + Enter for a new line</span>
+            <span>{LIMITS.maxMessageLength - input.length} characters left</span>
+          </div>
+        </form>
+      </section>
+
+      <p className="px-1 text-[11px] leading-relaxed text-navy-400">
+        Chat messages are processed to extract the expense and are not stored as a chat log. Only the structured expense
+        record is saved{savedHint(user)}.
+      </p>
+
+      <ExpenseFormModal
+        open={manualOpen}
+        onClose={() => {
+          if (manualPending) return;
+          setManualOpen(false);
+          setManualError(null);
+        }}
+        title="Quick-add an expense"
+        description="Prefer a form? Enter the details yourself and we will still bring the roast and a saving tip."
+        submitLabel="Save & roast"
+        pending={manualPending}
+        serverError={manualError}
+        onSubmit={handleManualSubmit}
+      />
+    </div>
+  );
+}
+
+function savedHint(user: unknown): string {
+  return user ? ' to your account' : ' in this browser’s guest storage';
+}

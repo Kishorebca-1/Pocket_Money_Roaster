@@ -1,0 +1,35 @@
+{
+  "name": "pocket-roast-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pocket Roast AI \u2014 your spending habits deserve a reality check.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "postinstall": "npm run build -w @pocket-roast/shared",
+    "dev:api": "npm run build -w @pocket-roast/shared && npm run dev -w @pocket-roast/api",
+    "dev:web": "npm run build -w @pocket-roast/shared && npm run dev -w @pocket-roast/web",
+    "build": "npm run build -w @pocket-roast/shared && npm run build -w @pocket-roast/api && npm run build -w @pocket-roast/web",
+    "typecheck": "npm run build -w @pocket-roast/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm run build -w @pocket-roast/shared && npm run test --workspaces --if-present",
+    "test:api": "npm run build -w @pocket-roast/shared && npm run test -w @pocket-roast/api",
+    "test:web": "npm run build -w @pocket-roast/shared && npm run test -w @pocket-roast/web",
+    "start:api": "npm run start -w @pocket-roast/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0"
+  },
+  "type": "module"
+}
