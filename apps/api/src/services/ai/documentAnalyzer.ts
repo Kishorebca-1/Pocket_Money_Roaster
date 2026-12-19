@@ -96,7 +96,7 @@ export async function analyzeUploadedDocument(
       `Today's date in Asia/Kolkata is ${today}.`,
       input.mimeType === 'application/pdf'
         ? 'Analyze this bank/UPI statement PDF. Extract all debit/expense transactions (ignore credits/deposits). For each expense, return amount (positive INR number), short description (merchant/purpose), category (one of: Food, Snacks, Transport, Entertainment, Shopping, Education, Personal Care, Other), and date (YYYY-MM-DD, fallback to today if unclear).'
-        : 'Analyze this payment slip / receipt image. Extract the expense amount (positive INR number), short description (merchant/item), category (one of: Food, Snacks, Transport, Entertainment, Shopping, Education, Personal Care, Other), and date (YYYY-MM-DD, fallback to today if unclear).',
+        : 'Analyze this payment slip / receipt / handmade handwritten note image. Extract EVERY expense amount you see (even if no item name is written — use a short fallback description like "Slip item #1" and category "Other"). For each amount, return amount (positive INR number), short description, category (one of: Food, Snacks, Transport, Entertainment, Shopping, Education, Personal Care, Other), and date (use today\'s date YYYY-MM-DD unless a clear date is printed on the slip). If item names are missing, ask in the roast what they bought for each amount.',
       'Also write one playful, sharp roast about the spending and exactly one practical saving_tip.',
     ].join('\n');
 
@@ -134,7 +134,7 @@ export async function analyzeUploadedDocument(
       amount: Math.round(item.amount * 100) / 100,
       description: item.description.slice(0, 120),
       category: normalizeCategory(item.category),
-      date: normalizeDate(item.date, today),
+      date: input.mimeType === 'application/pdf' ? normalizeDate(item.date, today) : today,
     }));
     roast = validated.data.roast;
     savingTip = validated.data.saving_tip;

@@ -95,7 +95,7 @@ export function ExpenseList({
           </div>
         </div>
       ) : (
-        <ul className="divide-y divide-navy-100">
+        <ul className="thin-scrollbar max-h-[420px] divide-y divide-navy-100 overflow-y-auto">
           {expenses.map((expense) => (
             <li key={expense.id} className="group flex items-center gap-3 px-4 py-3.5 transition hover:bg-navy-50/40 sm:px-5">
               <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${CATEGORY_COLOR_MAP[expense.category]}`}>
