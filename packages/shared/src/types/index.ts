@@ -106,6 +106,13 @@ export interface AiExpenseRequest {
   language: AiLanguage;
   roastMode: RoastMode;
   idempotencyKey?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  budgetContext?: {
+    allowanceAmount: number;
+    totalSpent: number;
+    remaining: number | null;
+    periodType: AllowancePeriodType;
+  };
 }
 
 export interface AiExpenseResponse {

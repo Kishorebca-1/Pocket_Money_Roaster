@@ -121,11 +121,25 @@ export const idempotencyKeySchema = z
   .trim()
   .regex(/^[A-Za-z0-9_.:-]{8,100}$/, 'Idempotency key must be 8-100 safe characters');
 
+export const chatHistoryItemSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().trim().min(1).max(300),
+});
+
+export const budgetContextSchema = z.object({
+  allowanceAmount: z.number().nonnegative(),
+  totalSpent: z.number().nonnegative(),
+  remaining: z.number().nullable(),
+  periodType: allowancePeriodTypeSchema,
+});
+
 export const aiExpenseRequestSchema = z.object({
   message: z.string().trim().min(1, 'Tell me what you spent on').max(LIMITS.maxMessageLength),
   language: aiLanguageSchema.default('auto'),
   roastMode: roastModeSchema.default('savage'),
   idempotencyKey: idempotencyKeySchema.optional(),
+  history: z.array(chatHistoryItemSchema).max(10).optional(),
+  budgetContext: budgetContextSchema.optional(),
 });
 
 export const aiExpenseAnalysisSchema = z.object({
@@ -252,6 +266,40 @@ export function finalizeExpenseAnalysis(raw: AiExpenseAnalysis, now: Date = new 
     confidence: raw.confidence,
   };
 
+  if (raw.intent === 'bonus') {
+    const hasValidBonus = typeof raw.amount === 'number' && Number.isFinite(raw.amount) && raw.amount > 0;
+    if (!hasValidBonus || raw.confidence < LIMITS.minConfidenceToSave) {
+      return {
+        analysis: {
+          ...base,
+          intent: 'clarification_required',
+          amount: null,
+          description: null,
+          category: null,
+          expense_date: null,
+          saving_tip: null,
+          clarification:
+            raw.clarification ??
+            'How much bonus or extra pocket money did you get? For example: “Got ₹500 bonus today.”',
+        },
+        shouldSave: false,
+      };
+    }
+    return {
+      analysis: {
+        ...base,
+        intent: 'bonus',
+        amount: Math.round(raw.amount! * 100) / 100,
+        description: raw.description?.trim() || 'Bonus',
+        category: null,
+        expense_date: null,
+        saving_tip: raw.saving_tip?.trim() || 'Park at least 30% of this bonus aside before your cravings find out.',
+        clarification: null,
+      },
+      shouldSave: false,
+    };
+  }
+
   if (raw.intent !== 'expense') {
     return {
       analysis: {
@@ -332,3 +380,32 @@ export function isAiExpenseResponse(value: unknown): value is AiExpenseResponse 
 export function parseExpenseInput(value: unknown): ExpenseInput {
   return expenseInputSchema.parse(value);
 }
+
+export const familyPersonaSchema = z.enum(['mom', 'dad', 'sibling']);
+export type FamilyPersona = z.infer<typeof familyPersonaSchema>;
+
+export const purchaseAdviceRequestSchema = z.object({
+  itemName: z.string().trim().min(1, 'What do you want to buy?').max(120),
+  price: z.number().finite().positive('Price must be greater than zero.').max(LIMITS.maxAmount),
+  persona: familyPersonaSchema.default('mom'),
+  allowanceAmount: z.number().finite().nonnegative().nullable().optional(),
+  spentAmount: z.number().finite().nonnegative().default(0),
+  remainingAmount: z.number().finite().nullable().optional(),
+  daysRemaining: z.number().int().min(1).max(366).default(15),
+});
+export type PurchaseAdviceRequest = z.infer<typeof purchaseAdviceRequestSchema>;
+
+export const purchaseVerdictSchema = z.enum(['buy', 'wait', 'skip']);
+export type PurchaseVerdict = z.infer<typeof purchaseVerdictSchema>;
+
+export const purchaseAdviceResponseSchema = z.object({
+  persona: familyPersonaSchema,
+  verdict: purchaseVerdictSchema,
+  headline: z.string(),
+  advice: z.string(),
+  dailyBudgetBefore: z.number().nullable(),
+  dailyBudgetAfter: z.number().nullable(),
+  remainingAfter: z.number().nullable(),
+  percentOfRemaining: z.number().nullable(),
+});
+export type PurchaseAdviceResponse = z.infer<typeof purchaseAdviceResponseSchema>;

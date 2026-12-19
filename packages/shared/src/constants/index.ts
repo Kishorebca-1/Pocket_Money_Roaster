@@ -26,7 +26,7 @@ export const CURRENCY = 'INR' as const;
 export const CURRENCY_SYMBOL = '₹' as const;
 export const IST_TIMEZONE = 'Asia/Kolkata' as const;
 
-export const INTENTS = ['expense', 'not_expense', 'clarification_required'] as const;
+export const INTENTS = ['expense', 'bonus', 'not_expense', 'clarification_required'] as const;
 export type Intent = (typeof INTENTS)[number];
 
 export const AI_LANGUAGES = ['auto', 'hinglish', 'bengali', 'banglish'] as const;

@@ -60,6 +60,9 @@ export function extractMockAmount(raw: string): number | null {
 const EXPENSE_CUE =
   /\b(spent|spend|paid|pay|bought|buy|purchased?|kharch\w*|kharid\w*|liya|liye|khelam|khelum|kheyechi|khabo|kinechi|kinlam|nilam|niyechi|diye|diyechi)\b|খরচ|কিনলাম|কিনেছি|খেলাম|খেয়েছি|দিয়েছি|দিয়ে|নিয়েছি/i;
 
+const BONUS_CUE =
+  /\b(bonus|pocket\s*money|allowance|received|got\s+(?:rs\.?|₹|\d)|earned|gifted|gift\s*money|extra\s*money|mila|mili|peyechi|pelam)\b|বোনাস|পকেট\s*মানি|পেয়েছি|পেলাম|দিয়েছে/i;
+
 const STOP_WORDS = new Set(
   [
     'i', 'me', 'my', 'we', 'he', 'she', 'they', 'you', 'it', 'a', 'an', 'the', 'of', 'to', 'at', 'in', 'into', 'from',
@@ -340,12 +343,53 @@ export function createMockAiProvider(now: () => Date = () => new Date()): AiProv
       const detection = detectLanguage(input.message, input.language);
       const { language, script } = detection;
       const amount = extractMockAmount(input.message);
+      const hasBonusCue = BONUS_CUE.test(input.message) && !EXPENSE_CUE.test(input.message);
       const hasCue = EXPENSE_CUE.test(input.message);
       const description = extractMockDescription(input.message);
+
+      if (hasBonusCue && amount !== null) {
+        return {
+          intent: 'bonus',
+          amount,
+          description: 'Bonus',
+          category: null,
+          expense_date: null,
+          detected_language: language,
+          detected_script: script,
+          roast: `₹${amount} bonus?! Look at you suddenly acting rich—don't let it evaporate on momos by tonight.`,
+          saving_tip: `Added to your allowance! Lock away at least ₹${Math.round(amount * 0.3)} right now before impulse spending kicks in.`,
+          confidence: 0.92,
+          clarification: null,
+        };
+      }
+
+      const applyBudgetTone = (baseRoast: string, baseTip: string, spentAmount: number): { roast: string; savingTip: string } => {
+        const ctx = input.budgetContext;
+        if (!ctx || ctx.remaining === null) return { roast: baseRoast, savingTip: baseTip };
+        const projectedRemaining = ctx.remaining - spentAmount;
+        if (projectedRemaining < 0) {
+          return {
+            roast: `${baseRoast} Seriously though, your budget is already ₹${Math.abs(Math.round(projectedRemaining))} in the red—your wallet is on life support.`,
+            savingTip: `You are over your ${ctx.periodType} budget. Pause all non-essential spends for the next few days and stick strictly to essentials.`,
+          };
+        }
+        if (ctx.allowanceAmount > 0 && projectedRemaining / ctx.allowanceAmount < 0.2) {
+          return {
+            roast: `${baseRoast} Heads up: your budget is super tight now with only ₹${Math.round(projectedRemaining)} left.`,
+            savingTip: `Your ${ctx.periodType} budget is under 20% remaining. Skip impulse snacks/delivery and cook or eat at home until the reset.`,
+          };
+        }
+        return { roast: baseRoast, savingTip: baseTip };
+      };
 
       if (amount !== null && description.length > 0 && (hasCue || input.message.trim().split(/\s+/).length <= 5)) {
         const category = classifyExpense(input.message);
         const seed = mockSeed(input.message.toLowerCase());
+        const { roast, savingTip } = applyBudgetTone(
+          renderRoast(language, input.roastMode, amount, description, seed),
+          TIPS[category][language],
+          amount,
+        );
         return {
           intent: 'expense',
           amount,
@@ -354,8 +398,8 @@ export function createMockAiProvider(now: () => Date = () => new Date()): AiProv
           expense_date: extractMockDate(input.message, current),
           detected_language: language,
           detected_script: script,
-          roast: renderRoast(language, input.roastMode, amount, description, seed),
-          saving_tip: TIPS[category][language],
+          roast,
+          saving_tip: savingTip,
           confidence: 0.93,
           clarification: null,
         };

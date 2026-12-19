@@ -19,9 +19,10 @@ interface ChatItemViewProps {
   item: ChatItem;
   onRetry: (item: ChatErrorItem) => void;
   retrying?: boolean;
+  hideClarification?: boolean;
 }
 
-export function ChatItemView({ item, onRetry, retrying = false }: ChatItemViewProps): JSX.Element {
+export function ChatItemView({ item, onRetry, retrying = false, hideClarification = false }: ChatItemViewProps): JSX.Element {
   if (item.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -161,12 +162,14 @@ export function ChatItemView({ item, onRetry, retrying = false }: ChatItemViewPr
             </>
           ) : (
             <div className="mt-3">
-              <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${analysis.intent === 'clarification_required' ? 'border-sun-200 bg-sun-50' : 'border-navy-100 bg-navy-50/70'}`}>
-                <HelpCircle className={`mt-0.5 h-4 w-4 shrink-0 ${analysis.intent === 'clarification_required' ? 'text-sun-600' : 'text-royal-600'}`} aria-hidden="true" />
-                <p className="text-sm font-medium leading-relaxed text-navy-800">
-                  {analysis.clarification ?? 'Tell me what you spent money on and how much it cost.'}
-                </p>
-              </div>
+              {!hideClarification ? (
+                <div className={`animate-fade-in flex items-start gap-2.5 rounded-2xl border p-3.5 ${analysis.intent === 'clarification_required' ? 'border-sun-200 bg-sun-50' : 'border-navy-100 bg-navy-50/70'}`}>
+                  <HelpCircle className={`mt-0.5 h-4 w-4 shrink-0 ${analysis.intent === 'clarification_required' ? 'text-sun-600' : 'text-royal-600'}`} aria-hidden="true" />
+                  <p className="text-sm font-medium leading-relaxed text-navy-800">
+                    {analysis.clarification ?? 'Tell me what you spent money on and how much it cost.'}
+                  </p>
+                </div>
+              ) : null}
               {analysis.roast ? <p className="mt-2.5 px-1 text-xs italic leading-relaxed text-navy-500">“{analysis.roast}”</p> : null}
             </div>
           )}

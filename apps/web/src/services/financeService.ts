@@ -3,6 +3,8 @@ import type {
   AiExpenseResponse,
   AiMotivationRequest,
   AiMotivationResponse,
+  PurchaseAdviceRequest,
+  PurchaseAdviceResponse,
   AiRoastRequest,
   AiRoastResponse,
   Allowance,
@@ -79,5 +81,9 @@ export const financeService = {
 
   async getMotivation(payload: AiMotivationRequest): Promise<AiMotivationResponse> {
     return apiRequest<AiMotivationResponse>('/api/ai/motivation', { method: 'POST', body: payload });
+  },
+
+  async getPurchaseAdvice(payload: PurchaseAdviceRequest): Promise<PurchaseAdviceResponse> {
+    return apiRequest<PurchaseAdviceResponse>('/api/ai/purchase-advice', { method: 'POST', body: payload });
   },
 };

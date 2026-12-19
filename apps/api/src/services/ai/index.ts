@@ -5,6 +5,7 @@ import {
   LIMITS,
   MENTOR_MAP,
   MENTORS,
+  computeDashboardSummary,
   finalizeExpenseAnalysis,
   type AiExpenseRequestParsed,
   type AiExpenseResponse,
@@ -73,7 +74,24 @@ export function createAiService(provider: AiProvider, idempotency: IdempotencySt
       const key = input.idempotencyKey ?? randomUUID();
 
       const { value, duplicate } = await idempotency.run<AiExpenseResponse>(scope, key, async () => {
-        const raw = await provider.analyzeExpense(input);
+        let budgetContext = input.budgetContext;
+        if (!budgetContext && user && store) {
+          const [allowance, expenses] = await Promise.all([
+            store.allowances.get(user.id),
+            store.expenses.list(user.id),
+          ]);
+          if (allowance) {
+            const summary = computeDashboardSummary(allowance, expenses);
+            budgetContext = {
+              allowanceAmount: summary.totalPocketMoney,
+              totalSpent: summary.totalSpent,
+              remaining: summary.remaining,
+              periodType: allowance.periodType,
+            };
+          }
+        }
+
+        const raw = await provider.analyzeExpense(budgetContext ? { ...input, budgetContext } : input);
         const { analysis, shouldSave } = finalizeExpenseAnalysis(raw);
 
         let expense = null;
@@ -93,6 +111,24 @@ export function createAiService(provider: AiProvider, idempotency: IdempotencySt
             );
             saved = true;
           }
+        } else if (analysis.intent === 'bonus' && analysis.amount !== null && user && store) {
+          const existingAllowance = await store.allowances.get(user.id);
+          if (existingAllowance) {
+            await store.allowances.upsert(user.id, {
+              amount: Math.round((existingAllowance.amount + analysis.amount) * 100) / 100,
+              periodType: existingAllowance.periodType,
+              startDate: existingAllowance.startDate,
+              endDate: existingAllowance.endDate,
+            });
+          } else {
+            await store.allowances.upsert(user.id, {
+              amount: analysis.amount,
+              periodType: 'monthly',
+              startDate: null,
+              endDate: null,
+            });
+          }
+          saved = true;
         }
 
         return { analysis, saved, expense, source: provider.source };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Eraser, FlaskConical, Plus, SendHorizontal } from 'lucide-react';
+import { AlertTriangle, Eraser, Flame, FlaskConical, HeartHandshake, Plus, SendHorizontal } from 'lucide-react';
 import {
   AI_LANGUAGE_OPTIONS,
   LIMITS,
@@ -16,16 +16,18 @@ import {
 } from '@pocket-roast/shared';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { useFinanceActions } from '../hooks/useFinance';
+import { useDashboardSummary, useFinanceActions } from '../hooks/useFinance';
 import { apiErrorMessage, isAbortError } from '../lib/api';
 import { formatExpenseDate, formatINR } from '../lib/format';
-import { guestCreateExpense } from '../store/guestStore';
+import { guestCreateExpense, getGuestSnapshot, guestSetAllowance } from '../store/guestStore';
 import { financeService } from '../services/financeService';
 import { newIdempotencyKey } from '../lib/idempotency';
 import { ChatItemView } from '../components/chat/ChatItemView';
+import { RoastPopup } from '../components/chat/RoastPopup';
 import { TypingIndicator } from '../components/chat/TypingIndicator';
 import type { ChatErrorItem, ChatItem } from '../types';
 import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
+import { PurchaseAdvisorModal } from '../components/chat/PurchaseAdvisorModal';
 import { PiggyMark } from '../components/ui/Logo';
 
 const SUGGESTIONS: Record<AiLanguage, string[]> = {
@@ -79,21 +81,63 @@ function analysisFromRoast(expense: Expense, response: AiRoastResponse): AiExpen
   };
 }
 
+const CHAT_STORAGE_LIMIT = 30;
+
+function chatStorageKey(userId: string | undefined): string {
+  return `pocket-roast:chat:${userId ?? 'guest'}`;
+}
+
+function readStoredChat(key: string): ChatItem[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ChatItem[]).slice(-CHAT_STORAGE_LIMIT) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredChat(key: string, items: ChatItem[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items.slice(-CHAT_STORAGE_LIMIT)));
+  } catch {
+    // Ignore localStorage quota errors for chat history.
+  }
+}
+
+function buildAiHistory(items: ChatItem[]): NonNullable<AiExpenseRequest['history']> {
+  const turns: NonNullable<AiExpenseRequest['history']> = [];
+  for (const item of items) {
+    if (item.role === 'user') {
+      turns.push({ role: 'user', text: item.text.slice(0, 300) });
+    } else if (item.role === 'assistant') {
+      const text = item.analysis.clarification ?? item.analysis.roast;
+      if (text) turns.push({ role: 'assistant', text: text.slice(0, 300) });
+    }
+  }
+  return turns.slice(-10);
+}
+
 export default function ChatPage(): JSX.Element {
   const { user } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const actions = useFinanceActions();
+  const dashboard = useDashboardSummary();
+  const storageKey = chatStorageKey(user?.id);
 
-  const [items, setItems] = useState<ChatItem[]>([]);
+  const [items, setItems] = useState<ChatItem[]>(() => readStoredChat(storageKey));
   const [input, setInput] = useState('');
   const [language, setLanguage] = useState<AiLanguage>('auto');
   const [roastMode, setRoastMode] = useState<RoastMode>('savage');
   const [busy, setBusy] = useState(false);
   const [typingLabel, setTypingLabel] = useState('Pocket Roast AI is judging your spending');
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [activeRoast, setActiveRoast] = useState<{ id: string; analysis: AiExpenseAnalysis } | null>(null);
 
   const [manualOpen, setManualOpen] = useState(false);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
   const [manualPending, setManualPending] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
 
@@ -108,6 +152,14 @@ export default function ChatPage(): JSX.Element {
   });
 
   const suggestions = useMemo(() => SUGGESTIONS[language], [language]);
+
+  useEffect(() => {
+    setItems(readStoredChat(storageKey));
+  }, [storageKey]);
+
+  useEffect(() => {
+    writeStoredChat(storageKey, items);
+  }, [storageKey, items]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -154,8 +206,35 @@ export default function ChatPage(): JSX.Element {
         }
       }
 
+      if (!user && analysis.intent === 'bonus' && analysis.amount !== null) {
+        try {
+          const currentAllowance = getGuestSnapshot().allowance;
+          if (currentAllowance) {
+            guestSetAllowance({
+              amount: Math.round((currentAllowance.amount + analysis.amount) * 100) / 100,
+              periodType: currentAllowance.periodType,
+              startDate: currentAllowance.startDate,
+              endDate: currentAllowance.endDate,
+            });
+          } else {
+            guestSetAllowance({
+              amount: analysis.amount,
+              periodType: 'monthly',
+              startDate: null,
+              endDate: null,
+            });
+          }
+          saved = true;
+          savedLocally = true;
+        } catch (storageError) {
+          saved = false;
+          toast.error(storageError instanceof Error ? storageError.message : 'Could not update allowance on this device.');
+        }
+      }
+
+      const assistantId = newMessageId();
       appendItem({
-        id: newMessageId(),
+        id: assistantId,
         role: 'assistant',
         createdAt: new Date().toISOString(),
         analysis,
@@ -164,6 +243,7 @@ export default function ChatPage(): JSX.Element {
         expense,
         savedLocally,
       });
+      setActiveRoast({ id: assistantId, analysis });
 
       if (user && saved) void queryClient.invalidateQueries({ queryKey: ['finance'] });
     } catch (error) {
@@ -217,11 +297,26 @@ export default function ChatPage(): JSX.Element {
       toast.error(`Keep it under ${LIMITS.maxMessageLength} characters — wallets have short attention spans.`);
       return;
     }
+    const summary = dashboard.summary;
+    const budgetContext =
+      summary?.configured && summary.allowance
+        ? {
+            allowanceAmount: summary.totalPocketMoney,
+            totalSpent: summary.totalSpent,
+            remaining: summary.remaining,
+            periodType: summary.allowance.periodType,
+          }
+        : undefined;
+
+    const history = buildAiHistory(items);
+
     const payload: AiExpenseRequest = {
       message: text,
       language,
       roastMode,
       idempotencyKey: newIdempotencyKey('chat'),
+      ...(history.length > 0 ? { history } : {}),
+      ...(budgetContext ? { budgetContext } : {}),
     };
     appendItem({ id: newMessageId(), role: 'user', text, createdAt: new Date().toISOString() });
     setInput('');
@@ -364,6 +459,10 @@ export default function ChatPage(): JSX.Element {
             <Plus className="h-4 w-4" aria-hidden="true" />
             Quick add
           </button>
+          <button type="button" className="btn-secondary !py-2 text-xs" onClick={() => setAdvisorOpen(true)} disabled={busy}>
+            <HeartHandshake className="h-4 w-4" aria-hidden="true" />
+            Should I buy?
+          </button>
           {items.length > 0 ? (
             <button
               type="button"
@@ -400,9 +499,28 @@ export default function ChatPage(): JSX.Element {
       ) : null}
 
       <section className="card flex flex-col overflow-hidden" aria-label="Expense chat">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy-100 bg-white px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-royal-600 text-white shadow-soft">
+              <Flame className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-navy">Pocket Roast AI</p>
+              <p className="text-[11px] text-navy-400">
+                {ROAST_MODE_OPTIONS.find((option) => option.value === roastMode)?.label ?? 'Savage'} mode ·{' '}
+                {AI_LANGUAGE_OPTIONS.find((option) => option.value === language)?.label ?? 'Auto'}
+              </p>
+            </div>
+          </div>
+          {dashboard.summary?.remaining !== null && dashboard.summary?.remaining !== undefined ? (
+            <span className="chip-royal text-xs">
+              Remaining: {formatINR(dashboard.summary.remaining)}
+            </span>
+          ) : null}
+        </div>
         <div
           ref={scrollRef}
-          className="thin-scrollbar flex max-h-[56vh] min-h-[380px] flex-1 flex-col gap-4 overflow-y-auto scroll-smooth p-4 sm:p-5"
+          className="thin-scrollbar flex max-h-[56vh] min-h-[380px] flex-1 flex-col gap-4 overflow-y-auto scroll-smooth bg-paper/50 p-4 sm:p-5"
           aria-live="polite"
           aria-relevant="additions"
         >
@@ -431,7 +549,13 @@ export default function ChatPage(): JSX.Element {
             </div>
           ) : (
             items.map((item) => (
-              <ChatItemView key={item.id} item={item} onRetry={(errorItem) => void handleRetryError(errorItem)} retrying={retryingId === item.id} />
+              <ChatItemView
+                key={item.id}
+                item={item}
+                onRetry={(errorItem) => void handleRetryError(errorItem)}
+                retrying={retryingId === item.id}
+                hideClarification={activeRoast?.id === item.id}
+              />
             ))
           )}
           {busy ? <TypingIndicator label={typingLabel} /> : null}
@@ -481,6 +605,12 @@ export default function ChatPage(): JSX.Element {
         record is saved{savedHint(user)}.
       </p>
 
+      <RoastPopup analysis={activeRoast?.analysis ?? null} onClose={() => setActiveRoast(null)} />
+      <PurchaseAdvisorModal
+        open={advisorOpen}
+        onClose={() => setAdvisorOpen(false)}
+        summary={dashboard.summary}
+      />
       <ExpenseFormModal
         open={manualOpen}
         onClose={() => {

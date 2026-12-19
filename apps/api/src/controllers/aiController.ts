@@ -3,17 +3,21 @@ import {
   aiExpenseResponseSchema,
   aiMotivationResponseSchema,
   aiRoastResponseSchema,
+  purchaseAdviceResponseSchema,
   type AiExpenseRequestParsed,
   type AiMotivationRequestParsed,
   type AiRoastRequestParsed,
+  type PurchaseAdviceRequest,
 } from '@pocket-roast/shared';
 import type { AiService } from '../services/ai/index.js';
+import { evaluatePurchaseAdvice } from '../services/ai/purchaseAdvisor.js';
 import { asyncHandler } from '../utils/http.js';
 
 export interface AiController {
   analyzeExpense: RequestHandler;
   roastExpense: RequestHandler;
   motivation: RequestHandler;
+  purchaseAdvice: RequestHandler;
 }
 
 export function createAiController(aiService: AiService): AiController {
@@ -37,6 +41,12 @@ export function createAiController(aiService: AiService): AiController {
       const input = req.body as AiMotivationRequestParsed;
       const response = aiService.getMotivation(input);
       res.status(200).json(aiMotivationResponseSchema.parse(response));
+    }),
+
+    purchaseAdvice: asyncHandler(async (req, res) => {
+      const input = req.body as PurchaseAdviceRequest;
+      const response = evaluatePurchaseAdvice(input);
+      res.status(200).json(purchaseAdviceResponseSchema.parse(response));
     }),
   };
 }
