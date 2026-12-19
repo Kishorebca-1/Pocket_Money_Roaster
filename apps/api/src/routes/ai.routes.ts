@@ -17,6 +17,6 @@ export function createAiRouter(controller: AiController): Router {
   router.post('/motivation', validateBody(aiMotivationRequestSchema), controller.motivation);
   router.post('/purchase-advice', validateBody(purchaseAdviceRequestSchema), controller.purchaseAdvice);
   router.post('/roast-voice', validateBody(roastVoiceRequestSchema), controller.roastVoice);
-  router.post('/upload-document', express.json({ limit: '6mb' }), validateBody(documentUploadRequestSchema), controller.uploadDocument);
+  router.post('/upload-document', express.json({ limit: '100mb' }), validateBody(documentUploadRequestSchema), controller.uploadDocument);
   return router;
 }

@@ -418,10 +418,6 @@ export default function ChatPage(): JSX.Element {
       toast.error('Please upload a PDF bank statement or a JPG/PNG/WebP slip.');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      toast.error('Please upload a file smaller than 4 MB.');
-      return;
-    }
 
     setBusy(true);
     setTypingLabel(file.type === 'application/pdf' ? 'Reading your bank statement…' : 'Scanning your payment slip…');

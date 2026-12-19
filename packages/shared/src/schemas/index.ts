@@ -421,7 +421,7 @@ export type RoastVoiceRequest = z.infer<typeof roastVoiceRequestSchema>;
 export const documentUploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
-  base64Data: z.string().min(1).max(6_000_000),
+  base64Data: z.string().min(1),
   language: aiLanguageSchema.default('auto'),
   roastMode: roastModeSchema.default('savage'),
 });
