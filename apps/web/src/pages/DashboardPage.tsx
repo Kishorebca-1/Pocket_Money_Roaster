@@ -14,6 +14,8 @@ import { StatementReview } from '../components/dashboard/StatementReview';
 import { MentorCoach } from '../components/dashboard/MentorCoach';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { formatINR } from '../lib/format';
+import { GmailSettings } from '../components/dashboard/GmailSettings';
+import { SmsSettings } from '../components/dashboard/SmsSettings';
 
 export default function DashboardPage(): JSX.Element {
   const toast = useToast();
@@ -150,6 +152,8 @@ export default function DashboardPage(): JSX.Element {
       />
 
       <StatementReview />
+      <GmailSettings period={summary?.period ?? null} />
+      <SmsSettings />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <MentorCoach summary={summary} expenses={expenses} />

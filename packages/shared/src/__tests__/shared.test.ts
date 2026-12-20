@@ -215,6 +215,38 @@ describe('allowance schema and calculations', () => {
     expect(inactive.remaining).toBeNull();
   });
 
+  it('adds period Gmail debits to spending and credits to available pocket money', () => {
+    const summary = computeDashboardSummary(
+      allowance({ amount: 1000 }),
+      [expense('2026-12-05', 100)],
+      new Date('2026-12-19T06:30:00Z'),
+      [
+        { date: '2026-12-06', amount: 250, type: 'expense' },
+        { date: '2026-12-07', amount: 500, type: 'income' },
+        { date: '2026-11-30', amount: 75, type: 'refund' },
+        { date: '2026-12-08', amount: 80, type: 'transfer' },
+      ],
+    );
+    expect(summary.totalSpent).toBe(350);
+    expect(summary.totalPocketMoney).toBe(1500);
+    expect(summary.remaining).toBe(1150);
+    expect(summary.expenseCountInPeriod).toBe(2);
+    expect(summary.totalExpensesCount).toBe(2);
+  });
+
+  it('reserves savings from remaining money without counting it as spending', () => {
+    const summary = computeDashboardSummary(
+      allowance({ amount: 1000 }),
+      [expense('2026-12-05', 200)],
+      new Date('2026-12-19T06:30:00Z'),
+      [],
+      300,
+    );
+    expect(summary.totalPocketMoney).toBe(1000);
+    expect(summary.totalSpent).toBe(200);
+    expect(summary.remaining).toBe(500);
+  });
+
   it('rounds currency safely', () => {
     expect(roundCurrency(0.1 + 0.2)).toBe(0.3);
     expect(inferSituation(computeDashboardSummary(allowance({ amount: 1000 }), [expense('2026-12-02', 100)], new Date('2026-12-19T06:30:00Z')))).not.toBe('overspending');

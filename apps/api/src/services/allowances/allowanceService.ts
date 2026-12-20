@@ -18,8 +18,10 @@ export async function setAllowance(store: DataStore, userId: string, input: Allo
 }
 
 export async function getDashboardSummary(store: DataStore, userId: string, now: Date = new Date()): Promise<DashboardSummary> {
-  const [allowance, expenses] = await Promise.all([store.allowances.get(userId), store.expenses.list(userId)]);
-  return computeDashboardSummary(allowance, expenses, now);
+  const [allowance, expenses, gmailTransactions, savingsBalance] = await Promise.all([
+    store.allowances.get(userId), store.expenses.list(userId), store.gmail.listTransactions(userId), store.savings.getBalance(userId),
+  ]);
+  return computeDashboardSummary(allowance, expenses, now, gmailTransactions, savingsBalance);
 }
 
 export async function importGuestData(

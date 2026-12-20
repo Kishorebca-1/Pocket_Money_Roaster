@@ -7,6 +7,7 @@ import type {
   Expense,
   ExpenseInput,
   ExpenseSource,
+  GmailTransactionSummary,
 } from '@pocket-roast/shared';
 import { AppError } from '../utils/errors.js';
 import type {
@@ -239,6 +240,17 @@ export function createSupabaseSavingsRepository(client: SupabaseClient): DataSto
   };
 }
 
+export function createSupabaseGmailRepository(client: SupabaseClient): DataStore['gmail'] {
+  return {
+    async listTransactions(userId): Promise<GmailTransactionSummary[]> {
+      const { data, error } = await client.from('gmail_transactions').select('amount,transaction_date,transaction_type')
+        .eq('user_id', userId).in('transaction_type', ['income', 'expense', 'refund', 'transfer', 'unknown']);
+      if (error) throw dbError('list Gmail transactions', error);
+      return (data ?? []).map((row) => ({ amount: Number(row.amount), date: row.transaction_date, type: row.transaction_type as GmailTransactionSummary['type'] }));
+    },
+  };
+}
+
 /** Creates a DataStore backed by a request-scoped Supabase client carrying the caller's JWT. */
 export function createRequestScopedStore(url: string, publishableKey: string, accessToken: string): DataStore {
   const client = createClient(url, publishableKey, {
@@ -249,6 +261,7 @@ export function createRequestScopedStore(url: string, publishableKey: string, ac
     expenses: createSupabaseExpenseRepository(client),
     allowances: createSupabaseAllowanceRepository(client),
     savings: createSupabaseSavingsRepository(client),
+    gmail: createSupabaseGmailRepository(client),
   };
 }
 

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, PiggyBank } from 'lucide-react';
 import { amountSchema } from '@pocket-roast/shared';
-import { useSavingsBalance } from '../../hooks/useFinance';
+import { useDashboardSummary, useSavingsBalance } from '../../hooks/useFinance';
 import { formatINR } from '../../lib/format';
 
 export function SavingsBank(): JSX.Element {
   const savings = useSavingsBalance();
+  const { summary } = useDashboardSummary();
   const [amount, setAmount] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -13,6 +14,10 @@ export function SavingsBank(): JSX.Element {
   async function moveMoney(action: 'deposit' | 'withdraw'): Promise<void> {
     const parsed = amountSchema.safeParse(Number(amount));
     if (!parsed.success) { setError('Enter a valid amount greater than ₹0.'); return; }
+    if (action === 'deposit' && summary?.remaining !== null && summary?.remaining !== undefined && parsed.data > summary.remaining) {
+      setError(`You can save up to ${formatINR(Math.max(0, summary.remaining))} from your remaining balance.`);
+      return;
+    }
     setPending(true); setError(null); setNotice(null);
     try { await savings.change(parsed.data, action); setNotice(action === 'deposit' ? `Added ${formatINR(parsed.data)} to your savings.` : `Withdrew ${formatINR(parsed.data)} from your savings.`); setAmount(''); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update your savings.'); }
@@ -25,6 +30,6 @@ export function SavingsBank(): JSX.Element {
       <div className="grid grid-cols-2 gap-2"><button type="button" className="btn-primary justify-center" onClick={() => void moveMoney('deposit')} disabled={pending}><ArrowDownToLine className="h-4 w-4" aria-hidden="true" /> Add money</button><button type="button" className="btn-secondary justify-center" onClick={() => void moveMoney('withdraw')} disabled={pending || savings.balance <= 0}><ArrowUpFromLine className="h-4 w-4" aria-hidden="true" /> Withdraw</button></div>
     </div>
     {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}{error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-    <p className="text-xs text-navy-400">This balance is separate from your spending allowance. Withdrawals are limited to what you have saved.</p>
+    <p className="text-xs text-navy-400">Deposits are reserved from your remaining balance. Withdrawals return money to it; savings are not counted as spending.</p>
   </section>;
 }

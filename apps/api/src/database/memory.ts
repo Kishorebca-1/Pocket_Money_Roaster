@@ -6,6 +6,7 @@ interface UserState {
   expenses: Expense[];
   allowance: Allowance | null;
   savingsBalance: number;
+  gmailTransactions: Array<{ amount: number; date: string; type: 'income' | 'expense' | 'refund' | 'transfer' | 'unknown' }>;
 }
 
 function importKey(input: Pick<ExpenseInput, 'amount' | 'description' | 'category' | 'date'>): string {
@@ -29,7 +30,7 @@ export function createMemoryBackend(): MemoryBackend {
   const stateFor = (userId: string): UserState => {
     let state = users.get(userId);
     if (!state) {
-      state = { expenses: [], allowance: null, savingsBalance: 0 };
+      state = { expenses: [], allowance: null, savingsBalance: 0, gmailTransactions: [] };
       users.set(userId, state);
     }
     return state;
@@ -153,6 +154,9 @@ export function createMemoryBackend(): MemoryBackend {
             state.savingsBalance = next;
             return next;
           },
+        },
+        gmail: {
+          async listTransactions(ownerId) { return ownerId === userId ? stateFor(userId).gmailTransactions.slice() : []; },
         },
       };
     },

@@ -1,4 +1,4 @@
-import type { Allowance, AllowancePeriod, DashboardSummary, Expense } from '../types/index.js';
+import type { Allowance, AllowancePeriod, DashboardSummary, Expense, GmailTransactionSummary } from '../types/index.js';
 import {
   endOfMonth,
   endOfWeekSunday,
@@ -46,12 +46,14 @@ export function computeDashboardSummary(
   allowance: Allowance | null,
   expenses: Pick<Expense, 'amount' | 'date'>[],
   now: Date = new Date(),
+  gmailTransactions: GmailTransactionSummary[] = [],
+  savingsBalance = 0,
 ): DashboardSummary {
   const today = todayInIST(now);
   const base = {
     today,
     currency: 'INR' as const,
-    totalExpensesCount: expenses.length,
+    totalExpensesCount: expenses.length + gmailTransactions.filter((transaction) => transaction.type === 'expense').length,
   };
 
   if (!allowance) {
@@ -98,9 +100,12 @@ export function computeDashboardSummary(
   }
 
   const inPeriod = expenses.filter((expense) => isDateWithin(expense.date, period.start, period.end));
-  const totalSpent = roundCurrency(inPeriod.reduce((sum, expense) => sum + expense.amount, 0));
-  const totalPocketMoney = roundCurrency(allowance.amount);
-  const remaining = roundCurrency(totalPocketMoney - totalSpent);
+  const gmailInPeriod = gmailTransactions.filter((transaction) => isDateWithin(transaction.date, period.start, period.end));
+  const gmailExpenses = gmailInPeriod.filter((transaction) => transaction.type === 'expense');
+  const credited = gmailInPeriod.filter((transaction) => transaction.type === 'income' || transaction.type === 'refund');
+  const totalSpent = roundCurrency(inPeriod.reduce((sum, expense) => sum + expense.amount, 0) + gmailExpenses.reduce((sum, transaction) => sum + transaction.amount, 0));
+  const totalPocketMoney = roundCurrency(allowance.amount + credited.reduce((sum, transaction) => sum + transaction.amount, 0));
+  const remaining = roundCurrency(totalPocketMoney - totalSpent - savingsBalance);
 
   return {
     ...base,
@@ -111,7 +116,7 @@ export function computeDashboardSummary(
     totalPocketMoney,
     totalSpent,
     remaining,
-    expenseCountInPeriod: inPeriod.length,
+    expenseCountInPeriod: inPeriod.length + gmailExpenses.length,
   };
 }
 

@@ -20,6 +20,10 @@ import { createAiRouter } from './routes/ai.routes.js';
 import { createDashboardRouter } from './routes/dashboard.routes.js';
 import { createExpenseRouter } from './routes/expense.routes.js';
 import { createSavingsRouter } from './routes/savings.routes.js';
+import { createGmailRouter } from './routes/gmail.routes.js';
+import { createGmailController } from './controllers/gmailController.js';
+import { createSmsController } from './controllers/smsController.js';
+import { createSmsRouter } from './routes/sms.routes.js';
 import { createAiProvider, createAiService, type AiProvider, type AiService } from './services/ai/index.js';
 import { AppError, ServiceUnavailableError } from './utils/errors.js';
 import { IdempotencyStore } from './utils/idempotency.js';
@@ -90,6 +94,8 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   const limiters = createRateLimiters(config.nodeEnv !== 'test');
+  const smsController = createSmsController(config);
+  app.post('/api/sms/webhook', limiters.api, smsController.webhook!);
   app.get('/api/health', createHealthHandler(config));
   app.use('/api', limiters.api);
 
@@ -115,6 +121,12 @@ export function createApp(options: CreateAppOptions): Express {
     createDashboardRouter(createDashboardController()),
   );
   app.use('/api/savings', optionalAuth, requireAuth, createSavingsRouter(createSavingsController()));
+  const gmailController = createGmailController(config);
+  // Google redirects the browser without the Pocket Roast bearer header. The
+  // callback validates its one-time state, which is bound to the initiating user.
+  app.get('/api/gmail/callback', gmailController.callback!);
+  app.use('/api/gmail', optionalAuth, requireAuth, createGmailRouter(gmailController));
+  app.use('/api/sms', optionalAuth, requireAuth, createSmsRouter(smsController));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ logErrors }));

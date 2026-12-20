@@ -91,8 +91,8 @@ export function useDashboardSummary(): DashboardState {
     enabled: Boolean(user),
   });
   const guestSummary = useMemo(
-    () => computeDashboardSummary(guestData.allowance, guestData.expenses),
-    [guestData.allowance, guestData.expenses],
+    () => computeDashboardSummary(guestData.allowance, guestData.expenses, new Date(), [], guestData.savingsBalance),
+    [guestData.allowance, guestData.expenses, guestData.savingsBalance],
   );
 
   if (user) {
@@ -193,7 +193,7 @@ export function useSavingsBalance() {
   const guestData = useGuestData();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['finance', user?.id, 'savings'], queryFn: financeService.getSavingsBalance, enabled: Boolean(user) });
-  const mutation = useMutation({ mutationFn: (input: { amount: number; action: 'deposit' | 'withdraw' }) => financeService.changeSavings(input.amount, input.action), onSuccess: (balance) => queryClient.setQueryData(['finance', user?.id, 'savings'], balance) });
+  const mutation = useMutation({ mutationFn: (input: { amount: number; action: 'deposit' | 'withdraw' }) => financeService.changeSavings(input.amount, input.action), onSuccess: (balance) => { queryClient.setQueryData(['finance', user?.id, 'savings'], balance); void invalidateFinance(queryClient); } });
   return {
     balance: user ? query.data ?? 0 : guestData.savingsBalance,
     isLoading: Boolean(user) && query.isLoading,

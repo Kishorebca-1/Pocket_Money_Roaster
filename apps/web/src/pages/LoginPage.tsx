@@ -56,6 +56,20 @@ export default function LoginPage(): JSX.Element {
     }
   }
 
+  async function handleGoogleSignIn(): Promise<void> {
+    setError(null);
+    if (!supabase || !configured) { setError(authNotConfiguredMessage()); return; }
+    setSubmitting(true);
+    try {
+      const { error: authError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/chat`, queryParams: { access_type: 'offline', prompt: 'consent' } },
+      });
+      if (authError) setError(friendlyAuthError(authError));
+    } catch (unknownError) { setError(friendlyAuthError(unknownError)); }
+    finally { setSubmitting(false); }
+  }
+
   return (
     <AuthLayout
       title="Welcome back"
@@ -96,6 +110,10 @@ export default function LoginPage(): JSX.Element {
         </div>
       ) : null}
 
+      <button type="button" className="btn-secondary mb-4 w-full py-3" onClick={() => void handleGoogleSignIn()} disabled={submitting}>
+        Continue with Google
+      </button>
+      <div className="mb-4 flex items-center gap-3 text-xs text-navy-400"><span className="h-px flex-1 bg-navy-100" />or log in with email<span className="h-px flex-1 bg-navy-100" /></div>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div>
           <label htmlFor="login-email" className="label">

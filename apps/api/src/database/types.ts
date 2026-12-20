@@ -1,4 +1,5 @@
 import type {
+  GmailTransactionSummary,
   Allowance,
   AllowanceInput,
   Expense,
@@ -37,10 +38,15 @@ export interface SavingsRepository {
   changeBalance(userId: string, amount: number, action: 'deposit' | 'withdraw'): Promise<number>;
 }
 
+export interface GmailRepository {
+  listTransactions(userId: string): Promise<GmailTransactionSummary[]>;
+}
+
 export interface DataStore {
   expenses: ExpenseRepository;
   allowances: AllowanceRepository;
   savings: SavingsRepository;
+  gmail: GmailRepository;
 }
 
 export interface AuthUser {

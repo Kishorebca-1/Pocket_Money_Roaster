@@ -18,6 +18,10 @@ const envSchema = z.object({
   MOCK_AI: booleanFromString.default(false),
   ELEVENLABS_API_KEY: z.string().min(1).optional().or(z.literal('')),
   ELEVENLABS_VOICE_ID: z.string().min(1).default('JBFqnCBsd6RMkjVDRZzb'),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional().or(z.literal('')),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional().or(z.literal('')),
+  GOOGLE_REDIRECT_URI: z.string().url().optional().or(z.literal('')),
+  GMAIL_TOKEN_ENCRYPTION_KEY: z.string().min(32).optional().or(z.literal('')),
 });
 
 export interface AppConfig {
@@ -33,6 +37,10 @@ export interface AppConfig {
   mockAi: boolean;
   elevenLabsApiKey: string | null;
   elevenLabsVoiceId: string;
+  googleClientId: string | null;
+  googleClientSecret: string | null;
+  googleRedirectUri: string | null;
+  gmailTokenEncryptionKey: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -59,6 +67,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mockAi: values.MOCK_AI,
     elevenLabsApiKey: values.ELEVENLABS_API_KEY || null,
     elevenLabsVoiceId: values.ELEVENLABS_VOICE_ID,
+    googleClientId: values.GOOGLE_CLIENT_ID || null,
+    googleClientSecret: values.GOOGLE_CLIENT_SECRET || null,
+    googleRedirectUri: values.GOOGLE_REDIRECT_URI || null,
+    gmailTokenEncryptionKey: values.GMAIL_TOKEN_ENCRYPTION_KEY || null,
   };
 }
 

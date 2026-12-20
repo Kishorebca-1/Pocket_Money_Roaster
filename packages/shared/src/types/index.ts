@@ -87,6 +87,12 @@ export interface DashboardSummary {
   currency: 'INR';
 }
 
+export interface GmailTransactionSummary {
+  amount: number;
+  date: string;
+  type: 'income' | 'expense' | 'refund' | 'transfer' | 'unknown';
+}
+
 export interface AiExpenseAnalysis {
   intent: Intent;
   amount: number | null;
