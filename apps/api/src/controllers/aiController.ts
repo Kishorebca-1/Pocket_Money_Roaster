@@ -7,6 +7,9 @@ import {
   purchaseAdviceResponseSchema,
   financialCoachRequestSchema,
   financialCoachResponseSchema,
+  statementConfirmSchema,
+  statementUploadRequestSchema,
+  statementUploadResponseSchema,
   type AiExpenseRequestParsed,
   type AiMotivationRequestParsed,
   type AiRoastRequestParsed,
@@ -19,6 +22,7 @@ import type { AiService } from '../services/ai/index.js';
 import { analyzeUploadedDocument } from '../services/ai/documentAnalyzer.js';
 import { evaluatePurchaseAdvice } from '../services/ai/purchaseAdvisor.js';
 import { coachWithGrok, type CoachSnapshot } from '../services/ai/grokCoach.js';
+import { analyzeStatement } from '../services/ai/statementAnalyzer.js';
 import { computeDashboardSummary } from '@pocket-roast/shared';
 import { synthesizeRoastVoice } from '../services/ai/voice.js';
 import { asyncHandler } from '../utils/http.js';
@@ -31,6 +35,8 @@ export interface AiController {
   roastVoice: RequestHandler;
   uploadDocument: RequestHandler;
   financialCoach: RequestHandler;
+  statementUpload: RequestHandler;
+  statementConfirm: RequestHandler;
 }
 
 export function createAiController(aiService: AiService, config?: AppConfig): AiController {
@@ -108,6 +114,25 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
       };
       const response = await coachWithGrok(input, snapshot, config?.grokApiKey ?? null, config?.grokModel ?? 'grok-3-mini');
       res.status(200).json(financialCoachResponseSchema.parse(response));
+    }),
+
+    statementUpload: asyncHandler(async (req, res) => {
+      const input = statementUploadRequestSchema.parse(req.body);
+      const response = await analyzeStatement(input, config!);
+      res.status(200).json(statementUploadResponseSchema.parse(response));
+    }),
+
+    statementConfirm: asyncHandler(async (req, res) => {
+      if (!req.user || !req.store) { res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Sign in to save reviewed statement items.' } }); return; }
+      const item = statementConfirmSchema.parse(req.body);
+      if (item.direction === 'debit') {
+        const expense = await req.store.expenses.create(req.user.id, item, 'import');
+        res.status(200).json({ saved: true, kind: 'expense', expense });
+      } else {
+        const current = await req.store.allowances.get(req.user.id);
+        const allowance = await req.store.allowances.upsert(req.user.id, { amount: Math.round(((current?.amount ?? 0) + item.amount) * 100) / 100, periodType: current?.periodType ?? 'monthly', startDate: current?.startDate ?? null, endDate: current?.endDate ?? null });
+        res.status(200).json({ saved: true, kind: 'income', allowance });
+      }
     }),
   };
 }

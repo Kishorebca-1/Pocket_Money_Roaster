@@ -82,7 +82,7 @@ export function createApp(options: CreateAppOptions): Express {
 
   const json32kb = express.json({ limit: '32kb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/ai/upload-document') {
+    if (req.path === '/api/ai/upload-document' || req.path === '/api/ai/statement/upload') {
       next();
       return;
     }

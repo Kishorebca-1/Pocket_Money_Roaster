@@ -10,6 +10,7 @@ import { AllowanceSetupModal } from '../components/dashboard/AllowanceSetupModal
 import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
 import { ExpenseList } from '../components/dashboard/ExpenseList';
 import { SavingsBank } from '../components/dashboard/SavingsBank';
+import { StatementReview } from '../components/dashboard/StatementReview';
 import { MentorCoach } from '../components/dashboard/MentorCoach';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { formatINR } from '../lib/format';
@@ -147,6 +148,8 @@ export default function DashboardPage(): JSX.Element {
         onRetry={() => void refetchSummary()}
         onSetupAllowance={openAllowanceModal}
       />
+
+      <StatementReview />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <MentorCoach summary={summary} expenses={expenses} />

@@ -7,6 +7,8 @@ import {
   purchaseAdviceRequestSchema,
   roastVoiceRequestSchema,
   financialCoachRequestSchema,
+  statementConfirmSchema,
+  statementUploadRequestSchema,
 } from '@pocket-roast/shared';
 import type { AiController } from '../controllers/aiController.js';
 import { validateBody } from '../middleware/validate.js';
@@ -18,7 +20,9 @@ export function createAiRouter(controller: AiController): Router {
   router.post('/motivation', validateBody(aiMotivationRequestSchema), controller.motivation);
   router.post('/purchase-advice', validateBody(purchaseAdviceRequestSchema), controller.purchaseAdvice);
   router.post('/roast-voice', validateBody(roastVoiceRequestSchema), controller.roastVoice);
-  router.post('/upload-document', express.json({ limit: '100mb' }), validateBody(documentUploadRequestSchema), controller.uploadDocument);
+  router.post('/upload-document', express.json({ limit: Number.MAX_SAFE_INTEGER }), validateBody(documentUploadRequestSchema), controller.uploadDocument);
   router.post('/financial-coach', validateBody(financialCoachRequestSchema), controller.financialCoach);
+  router.post('/statement/upload', express.json({ limit: Number.MAX_SAFE_INTEGER }), validateBody(statementUploadRequestSchema), controller.statementUpload);
+  router.post('/statement/confirm', validateBody(statementConfirmSchema), controller.statementConfirm);
   return router;
 }

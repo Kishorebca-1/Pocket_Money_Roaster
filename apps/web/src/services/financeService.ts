@@ -9,6 +9,9 @@ import type {
   PurchaseAdviceResponse,
   FinancialCoachRequest,
   FinancialCoachResponse,
+  StatementUploadRequest,
+  StatementUploadResponse,
+  StatementConfirm,
   AiRoastRequest,
   AiRoastResponse,
   Allowance,
@@ -107,6 +110,12 @@ export const financeService = {
 
   async uploadDocument(payload: DocumentUploadRequest): Promise<DocumentUploadResponse> {
     return apiRequest<DocumentUploadResponse>('/api/ai/upload-document', { method: 'POST', body: payload });
+  },
+  async uploadStatement(payload: StatementUploadRequest): Promise<StatementUploadResponse> {
+    return apiRequest<StatementUploadResponse>('/api/ai/statement/upload', { method: 'POST', body: payload });
+  },
+  async confirmStatementItem(payload: StatementConfirm): Promise<void> {
+    await apiRequest<{ saved: boolean }>('/api/ai/statement/confirm', { method: 'POST', body: payload });
   },
 
   async getRoastVoice(

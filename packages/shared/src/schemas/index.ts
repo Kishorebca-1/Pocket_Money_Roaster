@@ -454,6 +454,24 @@ export const extractedDocumentItemSchema = z.object({
 });
 export type ExtractedDocumentItem = z.infer<typeof extractedDocumentItemSchema>;
 
+export const statementTransactionSchema = z.object({
+  amount: amountSchema,
+  direction: z.enum(['debit', 'credit']),
+  description: z.string().trim().min(1).max(120),
+  date: isoDateSchema,
+  category: categorySchema,
+});
+export type StatementTransaction = z.infer<typeof statementTransactionSchema>;
+export const statementUploadRequestSchema = z.object({ fileName: z.string().trim().min(1).max(200), mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']), base64Data: z.string().min(1) });
+export const statementUploadResponseSchema = z.object({ source: z.enum(['gemini', 'mock']), transactions: z.array(statementTransactionSchema).max(300) });
+export const statementConfirmSchema = z.discriminatedUnion('direction', [
+  z.object({ direction: z.literal('debit'), amount: amountSchema, description: descriptionSchema, category: categorySchema, date: isoDateSchema }),
+  z.object({ direction: z.literal('credit'), amount: amountSchema, source: z.string().trim().min(1).max(120), date: isoDateSchema }),
+]);
+export type StatementUploadRequest = z.infer<typeof statementUploadRequestSchema>;
+export type StatementUploadResponse = z.infer<typeof statementUploadResponseSchema>;
+export type StatementConfirm = z.infer<typeof statementConfirmSchema>;
+
 export const documentUploadResponseSchema = z.object({
   source: z.enum(['gemini', 'mock']),
   items: z.array(extractedDocumentItemSchema),

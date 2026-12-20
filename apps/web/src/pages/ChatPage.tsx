@@ -29,6 +29,7 @@ import type { ChatErrorItem, ChatItem } from '../types';
 import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
 import { PurchaseAdvisorModal } from '../components/chat/PurchaseAdvisorModal';
 import { PiggyMark } from '../components/ui/Logo';
+import type { StatementTransaction } from '@pocket-roast/shared';
 
 const SUGGESTIONS: Record<AiLanguage, string[]> = {
   auto: [
@@ -140,10 +141,15 @@ export default function ChatPage(): JSX.Element {
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [manualPending, setManualPending] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
+  const [reviewItems, setReviewItems] = useState<StatementTransaction[]>([]);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [moneySource, setMoneySource] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const currentReview = reviewItems[reviewIndex];
 
   const health = useQuery({
     queryKey: ['health'],
@@ -434,78 +440,49 @@ export default function ChatPage(): JSX.Element {
         reader.readAsDataURL(file);
       });
 
-      const response = await financeService.uploadDocument({
+      const response = await financeService.uploadStatement({
         fileName: file.name,
         mimeType: file.type as AllowedMime,
         base64Data,
-        language,
-        roastMode,
       });
-
-      let saved = response.saved;
-      const savedLocally = !user;
-
-      if (!user && response.items.length > 0) {
-        for (const item of response.items) {
-          guestCreateExpense(item);
-        }
-        saved = true;
-      }
-
-      if (user && response.saved) {
-        await queryClient.invalidateQueries({ queryKey: ['finance'] });
-      }
-
-      const firstItem = response.items[0];
-      const totalAmount = response.items.reduce((sum, item) => sum + item.amount, 0);
-      const summaryDesc =
-        response.items.length > 1
-          ? `${response.items.length} expenses from ${file.name}`
-          : firstItem?.description ?? file.name;
-
-      const assistantAnalysis: AiExpenseAnalysis = {
-        intent: response.items.length > 0 ? 'expense' : 'not_expense',
-        amount: response.items.length > 0 ? Math.round(totalAmount * 100) / 100 : null,
-        description: response.items.length > 0 ? summaryDesc : null,
-        category: response.items.length === 1 && firstItem ? firstItem.category : 'Other',
-        expense_date: firstItem?.date ?? null,
-        detected_language: 'english',
-        detected_script: 'latin',
-        roast: response.roast,
-        saving_tip: response.saving_tip,
-        confidence: 0.95,
-        clarification: null,
-      };
-
-      const userMsgId = newMessageId();
-      const assistantMsgId = newMessageId();
-      setItems((prev) => [
-        ...prev,
-        { id: userMsgId, role: 'user', text: `Uploaded ${file.name}`, createdAt: new Date().toISOString() },
-        {
-          id: assistantMsgId,
-          role: 'assistant',
-          analysis: assistantAnalysis,
-          expense: null,
-          source: response.source,
-          saved,
-          savedLocally,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-
-      setActiveRoast({ id: assistantMsgId, analysis: assistantAnalysis });
-      if (saved && response.items.length > 0) {
-        toast.success(
-          `Added ${response.items.length} expense${response.items.length > 1 ? 's' : ''} (${formatINR(totalAmount)}) to your dashboard.`,
-        );
-      }
+      appendItem({ id: newMessageId(), role: 'user', text: `Uploaded ${file.name}`, createdAt: new Date().toISOString() });
+      setReviewItems(response.transactions);
+      setReviewIndex(0);
+      setMoneySource('');
+      if (response.source === 'mock') toast.info('Demo extraction · not Gemini');
+      if (!response.transactions.length) toast.info('No transactions found in that file.');
     } catch (err) {
       toast.error(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
   };
+
+  async function confirmReviewItem(accept: boolean): Promise<void> {
+    if (!currentReview) return;
+    setReviewBusy(true);
+    try {
+      if (accept && currentReview.direction === 'credit' && !moneySource.trim()) return;
+      if (accept && user) {
+        await financeService.confirmStatementItem(currentReview.direction === 'debit'
+          ? { direction: 'debit', amount: currentReview.amount, description: currentReview.description, category: currentReview.category, date: currentReview.date }
+          : { direction: 'credit', amount: currentReview.amount, source: moneySource.trim(), date: currentReview.date });
+        await queryClient.invalidateQueries({ queryKey: ['finance'] });
+      } else if (accept && currentReview.direction === 'debit') {
+        guestCreateExpense({ amount: currentReview.amount, description: currentReview.description, category: currentReview.category, date: currentReview.date }, { source: 'import' });
+      } else if (accept) {
+        const allowance = getGuestSnapshot().allowance;
+        guestSetAllowance({ amount: Math.round(((allowance?.amount ?? 0) + currentReview.amount) * 100) / 100, periodType: allowance?.periodType ?? 'monthly', startDate: allowance?.startDate ?? null, endDate: allowance?.endDate ?? null });
+      }
+      const next = reviewIndex + 1;
+      if (next >= reviewItems.length) {
+        setReviewItems([]);
+        toast.success('Review complete. Confirmed items were added; skipped items were left unchanged.');
+      } else setReviewIndex(next);
+      setMoneySource('');
+    } catch (err) { toast.error(apiErrorMessage(err)); }
+    finally { setReviewBusy(false); }
+  }
 
   return (
     <div className="space-y-4">
@@ -663,6 +640,12 @@ export default function ChatPage(): JSX.Element {
         </div>
 
         <form onSubmit={handleComposerSubmit} className="border-t border-navy-100 bg-white p-3 sm:p-4">
+          {currentReview && <div className="mb-3 rounded-2xl border border-royal-100 bg-royal-50/60 p-4" aria-live="polite">
+            <p className="text-xs font-semibold uppercase tracking-wide text-royal-700">Review {reviewIndex + 1} of {reviewItems.length}</p>
+            <p className="mt-1 text-lg font-extrabold text-navy">{formatINR(currentReview.amount)} {currentReview.direction === 'debit' ? 'spent' : 'received'}</p>
+            {currentReview.direction === 'debit' ? <p className="text-sm text-navy-600">What did you spend this on? We found “{currentReview.description}” ({currentReview.category}) on {currentReview.date}.</p> : <label className="mt-2 block text-sm text-navy-700">Where did you get this money?<input className="input mt-1" value={moneySource} maxLength={120} onChange={(event) => setMoneySource(event.target.value)} placeholder="Allowance, gift, refund…" /></label>}
+            <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" className="btn-primary justify-center" disabled={reviewBusy || (currentReview.direction === 'credit' && !moneySource.trim())} onClick={() => void confirmReviewItem(true)}>Confirm</button><button type="button" className="btn-secondary justify-center" disabled={reviewBusy} onClick={() => void confirmReviewItem(false)}>Skip</button></div>
+          </div>}
           <label htmlFor="chat-input" className="sr-only">
             Tell me what you spent money on
           </label>
