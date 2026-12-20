@@ -14,15 +14,17 @@ import {
 import { CategoryBadge } from '../ui/CategoryBadge';
 import { formatExpenseDate, formatINR, formatTime } from '../../lib/format';
 import type { ChatErrorItem, ChatItem } from './types';
+import { StatementReport } from '../../pages/ChatPage';
 
 interface ChatItemViewProps {
   item: ChatItem;
   onRetry: (item: ChatErrorItem) => void;
   retrying?: boolean;
   hideClarification?: boolean;
+  onStatementRoast?: (item: Extract<ChatItem, { role: 'statement' }>) => void;
 }
 
-export function ChatItemView({ item, onRetry, retrying = false, hideClarification = false }: ChatItemViewProps): JSX.Element {
+export function ChatItemView({ item, onRetry, retrying = false, hideClarification = false, onStatementRoast }: ChatItemViewProps): JSX.Element {
   if (item.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -56,6 +58,16 @@ export function ChatItemView({ item, onRetry, retrying = false, hideClarificatio
         </div>
       </div>
     );
+  }
+
+  if (item.role === 'statement') {
+    const extras = item.transactions.filter((transaction) => transaction.direction === 'debit' && !transaction.necessary);
+    const extraTotal = extras.reduce((sum, transaction) => sum + transaction.amount, 0);
+    const biggest = [...extras].sort((a, b) => b.amount - a.amount)[0];
+    const roast = extras.length
+      ? `Your wallet watched ${formatINR(extraTotal)} disappear into extras${biggest ? `, led by ${biggest.description} at ${formatINR(biggest.amount)}` : ''}. That statement has more plot twists than your budget.`
+      : 'A rare plot twist: no clearly discretionary debits showed up. Your wallet gets a brief moment of peace.';
+    return <div className="flex items-start gap-2.5"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-royal-600 text-white shadow-soft"><Flame className="h-4 w-4" aria-hidden="true" /></span><div className="min-w-0 flex-1"><div className="rounded-2xl rounded-tl-md border border-navy-100 bg-white p-4 shadow-sm sm:p-5"><span className="chip-royal">{item.source === 'mock' ? 'Demo AI (mock) · not Gemini' : 'Gemini AI'}</span><StatementReport transactions={item.transactions} /><button type="button" className="mt-4 block w-full rounded-2xl border border-orange-200 bg-orange-50 p-3.5 text-left transition hover:bg-orange-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-royal-500" onClick={() => onStatementRoast?.(item)}><span className="block text-[11px] font-bold uppercase tracking-wider text-orange-700">The roast · open popup</span><span className="mt-1 block text-sm font-medium leading-relaxed text-navy-800">{roast}</span></button><div className="mt-3 rounded-xl border border-sun-200 bg-sun-50 p-3 text-sm"><strong>Advice:</strong> Review the extra spending above and set a small weekly cap for the categories with the highest totals.</div></div><p className="mt-1.5 px-1 text-[11px] text-navy-400">{formatTime(item.createdAt)}</p></div></div>;
   }
 
   const { analysis, source, saved, savedLocally } = item;

@@ -4,7 +4,6 @@ import { AlertTriangle, Eraser, Flame, FlaskConical, HeartHandshake, Paperclip, 
 import {
   AI_LANGUAGE_OPTIONS,
   LIMITS,
-  ROAST_MODE_OPTIONS,
   type AiExpenseAnalysis,
   type AiExpenseRequest,
   type AiLanguage,
@@ -12,7 +11,6 @@ import {
   type AiRoastResponse,
   type Expense,
   type ExpenseInput,
-  type RoastMode,
 } from '@pocket-roast/shared';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -30,6 +28,14 @@ import { ExpenseFormModal } from '../components/dashboard/ExpenseFormModal';
 import { PurchaseAdvisorModal } from '../components/chat/PurchaseAdvisorModal';
 import { PiggyMark } from '../components/ui/Logo';
 import type { StatementTransaction } from '@pocket-roast/shared';
+
+export function StatementReport({ transactions }: { transactions: StatementTransaction[] }): JSX.Element {
+  const groups = ['ecommerce', 'grocery', 'food', 'transport', 'entertainment', 'education', 'personal_care', 'other'] as const;
+  const labels: Record<(typeof groups)[number], string> = { ecommerce: 'E-commerce', grocery: 'Grocery', food: 'Food', transport: 'Transport', entertainment: 'Entertainment', education: 'Education', personal_care: 'Personal care', other: 'Other' };
+  const groceriesViaEcommerce = transactions.filter((item) => item.merchantType === 'ecommerce' && /grocery|groceries|supermarket|vegetable|produce|mart/i.test(item.description));
+  const row = (item: StatementTransaction, marked = false) => <tr key={`${marked ? 'cross' : 'main'}-${item.date}-${item.amount}-${item.description}`} className={marked ? 'bg-sun-100' : undefined}><td className="px-3 py-2">{item.date}</td><td className="px-3 py-2">{item.description}{marked && <span className="ml-2 rounded-full bg-sun-200 px-2 py-0.5 text-xs font-semibold">Cross-listed</span>}</td><td className="px-3 py-2 text-right">{formatINR(item.amount)}</td></tr>;
+  return <section className="mt-3 w-full space-y-4 rounded-2xl border border-royal-100 bg-white p-4 text-sm" aria-label="Statement spending report"><h3 className="font-bold text-navy">Statement breakdown</h3><div className="grid gap-3 sm:grid-cols-2"><div><h4 className="font-semibold text-navy">Necessary spending</h4><p className="text-xs text-navy-500">{formatINR(transactions.filter((item) => item.direction === 'debit' && item.necessary).reduce((sum, item) => sum + item.amount, 0))}</p></div><div><h4 className="font-semibold text-navy">Extra / discretionary spending</h4><p className="text-xs text-navy-500">{formatINR(transactions.filter((item) => item.direction === 'debit' && !item.necessary).reduce((sum, item) => sum + item.amount, 0))}</p></div></div><div className="overflow-x-auto"><table className="w-full min-w-[440px] border-collapse text-left"><thead><tr className="border-b border-navy-100 text-xs text-navy-500"><th className="px-3 py-2">Date</th><th className="px-3 py-2">High spend / extras</th><th className="px-3 py-2 text-right">Amount</th></tr></thead><tbody>{transactions.filter((item) => item.direction === 'debit' && !item.necessary).map((item) => row(item))}</tbody></table></div>{groups.map((group) => { const rows = transactions.filter((item) => item.direction === 'debit' && (item.merchantType === group || (group === 'grocery' && item.merchantType === 'ecommerce' && /grocery|groceries|supermarket|vegetable|produce|mart/i.test(item.description)))); return <div key={group}><h4 className="mb-1 font-semibold text-navy">{labels[group]}</h4><div className="overflow-x-auto"><table className="w-full min-w-[440px] border-collapse text-left"><thead><tr className="border-b border-navy-100 text-xs text-navy-500"><th className="px-3 py-2">Date</th><th className="px-3 py-2">Transaction</th><th className="px-3 py-2 text-right">Amount</th></tr></thead><tbody>{rows.map((item) => row(item, group === 'grocery' && item.merchantType === 'ecommerce'))}</tbody></table></div></div>; })}{groceriesViaEcommerce.length > 0 && <p className="rounded-xl bg-sun-50 p-3 text-xs text-navy-600">Marked transactions were bought through e-commerce and also classified as grocery: {groceriesViaEcommerce.map((item) => `${item.description} (${formatINR(item.amount)})`).join(', ')}.</p>}</section>;
+}
 
 const SUGGESTIONS: Record<AiLanguage, string[]> = {
   auto: [
@@ -131,7 +137,6 @@ export default function ChatPage(): JSX.Element {
   const [items, setItems] = useState<ChatItem[]>(() => readStoredChat(storageKey));
   const [input, setInput] = useState('');
   const [language, setLanguage] = useState<AiLanguage>('auto');
-  const [roastMode, setRoastMode] = useState<RoastMode>('savage');
   const [busy, setBusy] = useState(false);
   const [typingLabel, setTypingLabel] = useState('Pocket Roast AI is judging your spending');
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -320,7 +325,7 @@ export default function ChatPage(): JSX.Element {
     const payload: AiExpenseRequest = {
       message: text,
       language,
-      roastMode,
+      roastMode: 'ultra_savage',
       idempotencyKey: newIdempotencyKey('chat'),
       ...(history.length > 0 ? { history } : {}),
       ...(budgetContext ? { budgetContext } : {}),
@@ -363,7 +368,7 @@ export default function ChatPage(): JSX.Element {
         category: expense.category,
         date: expense.date,
         language,
-        roastMode,
+        roastMode: 'ultra_savage',
       };
       setBusy(true);
       setTypingLabel('Pocket Roast AI is warming up the roast');
@@ -446,10 +451,34 @@ export default function ChatPage(): JSX.Element {
         base64Data,
       });
       appendItem({ id: newMessageId(), role: 'user', text: `Uploaded ${file.name}`, createdAt: new Date().toISOString() });
-      setReviewItems(response.transactions);
+      const unresolved = response.transactions.filter((item) => item.direction === 'debit' && !item.purposeKnown);
+      const automatic = response.transactions.filter((item) => !unresolved.includes(item));
+      for (const item of automatic) {
+        if (item.direction === 'debit') {
+          const expense = { amount: item.amount, description: item.description, category: item.category, date: item.date };
+          if (user) await financeService.confirmStatementItem({ direction: 'debit', ...expense });
+          else guestCreateExpense(expense, { source: 'import' });
+        } else if (user) {
+          await financeService.confirmStatementItem({ direction: 'credit', amount: item.amount, source: item.description, date: item.date });
+        } else {
+          const allowance = getGuestSnapshot().allowance;
+          guestSetAllowance({ amount: Math.round(((allowance?.amount ?? 0) + item.amount) * 100) / 100, periodType: allowance?.periodType ?? 'monthly', startDate: allowance?.startDate ?? null, endDate: allowance?.endDate ?? null });
+        }
+      }
+      if (user && automatic.length) await queryClient.invalidateQueries({ queryKey: ['finance'] });
+      setReviewItems(unresolved);
       setReviewIndex(0);
       setMoneySource('');
       if (response.source === 'mock') toast.info('Demo extraction · not Gemini');
+      const statementItem = { id: newMessageId(), role: 'statement' as const, source: response.source, transactions: response.transactions, createdAt: new Date().toISOString() };
+      appendItem(statementItem);
+      const discretionary = response.transactions.filter((item) => item.direction === 'debit' && !item.necessary);
+      const extraTotal = discretionary.reduce((sum, item) => sum + item.amount, 0);
+      const biggest = [...discretionary].sort((a, b) => b.amount - a.amount)[0];
+      const roast = discretionary.length
+        ? `Your wallet watched ${formatINR(extraTotal)} disappear into extras${biggest ? `, led by ${biggest.description} at ${formatINR(biggest.amount)}` : ''}. That statement has more plot twists than your budget.`
+        : 'A rare plot twist: no clearly discretionary debits showed up. Your wallet gets a brief moment of peace.';
+      setActiveRoast({ id: statementItem.id, analysis: { intent: 'not_expense', amount: null, description: null, category: null, expense_date: null, confidence: 1, detected_language: 'english', detected_script: 'latin', roast, saving_tip: null, clarification: null } });
       if (!response.transactions.length) toast.info('No transactions found in that file.');
     } catch (err) {
       toast.error(apiErrorMessage(err));
@@ -477,7 +506,7 @@ export default function ChatPage(): JSX.Element {
       const next = reviewIndex + 1;
       if (next >= reviewItems.length) {
         setReviewItems([]);
-        toast.success('Review complete. Confirmed items were added; skipped items were left unchanged.');
+        toast.success('Unclear transactions reviewed. All clear transactions were added automatically.');
       } else setReviewIndex(next);
       setMoneySource('');
     } catch (err) { toast.error(apiErrorMessage(err)); }
@@ -510,24 +539,6 @@ export default function ChatPage(): JSX.Element {
             >
               {AI_LANGUAGE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value} title={option.hint}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="chat-roast-mode" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-navy-400">
-              Roast mode
-            </label>
-            <select
-              id="chat-roast-mode"
-              className="select !w-auto !py-2 text-xs"
-              value={roastMode}
-              onChange={(event) => setRoastMode(event.target.value as RoastMode)}
-              disabled={busy}
-            >
-              {ROAST_MODE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value} title={option.description}>
                   {option.label}
                 </option>
               ))}
@@ -585,8 +596,7 @@ export default function ChatPage(): JSX.Element {
             <div>
               <p className="text-sm font-bold text-navy">Pocket Roast AI</p>
               <p className="text-[11px] text-navy-400">
-                {ROAST_MODE_OPTIONS.find((option) => option.value === roastMode)?.label ?? 'Savage'} mode ·{' '}
-                {AI_LANGUAGE_OPTIONS.find((option) => option.value === language)?.label ?? 'Auto'}
+                No-mercy roasts · {AI_LANGUAGE_OPTIONS.find((option) => option.value === language)?.label ?? 'Auto'}
               </p>
             </div>
           </div>
@@ -633,6 +643,13 @@ export default function ChatPage(): JSX.Element {
                 onRetry={(errorItem) => void handleRetryError(errorItem)}
                 retrying={retryingId === item.id}
                 hideClarification={activeRoast?.id === item.id}
+                onStatementRoast={(statement) => {
+                  const discretionary = statement.transactions.filter((transaction) => transaction.direction === 'debit' && !transaction.necessary);
+                  const extraTotal = discretionary.reduce((sum, transaction) => sum + transaction.amount, 0);
+                  const biggest = [...discretionary].sort((a, b) => b.amount - a.amount)[0];
+                  const roast = discretionary.length ? `Your wallet watched ${formatINR(extraTotal)} disappear into extras${biggest ? `, led by ${biggest.description} at ${formatINR(biggest.amount)}` : ''}. That statement has more plot twists than your budget.` : 'A rare plot twist: no clearly discretionary debits showed up. Your wallet gets a brief moment of peace.';
+                  setActiveRoast({ id: statement.id, analysis: { intent: 'not_expense', amount: null, description: null, category: null, expense_date: null, confidence: 1, detected_language: 'english', detected_script: 'latin', roast, saving_tip: null, clarification: null } });
+                }}
               />
             ))
           )}
@@ -644,7 +661,7 @@ export default function ChatPage(): JSX.Element {
             <p className="text-xs font-semibold uppercase tracking-wide text-royal-700">Review {reviewIndex + 1} of {reviewItems.length}</p>
             <p className="mt-1 text-lg font-extrabold text-navy">{formatINR(currentReview.amount)} {currentReview.direction === 'debit' ? 'spent' : 'received'}</p>
             {currentReview.direction === 'debit' ? <p className="text-sm text-navy-600">What did you spend this on? We found “{currentReview.description}” ({currentReview.category}) on {currentReview.date}.</p> : <label className="mt-2 block text-sm text-navy-700">Where did you get this money?<input className="input mt-1" value={moneySource} maxLength={120} onChange={(event) => setMoneySource(event.target.value)} placeholder="Allowance, gift, refund…" /></label>}
-            <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" className="btn-primary justify-center" disabled={reviewBusy || (currentReview.direction === 'credit' && !moneySource.trim())} onClick={() => void confirmReviewItem(true)}>Confirm</button><button type="button" className="btn-secondary justify-center" disabled={reviewBusy} onClick={() => void confirmReviewItem(false)}>Skip</button></div>
+            <div className="mt-3"><button type="button" className="btn-primary justify-center" disabled={reviewBusy} onClick={() => void confirmReviewItem(true)}>Confirm purpose and add</button></div>
           </div>}
           <label htmlFor="chat-input" className="sr-only">
             Tell me what you spent money on
@@ -709,7 +726,7 @@ export default function ChatPage(): JSX.Element {
 
       <RoastPopup
         analysis={activeRoast?.analysis ?? null}
-        intensity={roastMode}
+        intensity="ultra_savage"
         onClose={() => setActiveRoast(null)}
       />
       <PurchaseAdvisorModal

@@ -40,6 +40,7 @@ export default function DashboardPage(): JSX.Element {
 
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [statementTotals, setStatementTotals] = useState({ spent: 0, income: 0 });
 
   const celebratedRef = useRef<Set<string>>(new Set());
 
@@ -144,14 +145,14 @@ export default function DashboardPage(): JSX.Element {
       </header>
 
       <SummaryCards
-        summary={summary}
+        summary={summary ? { ...summary, totalPocketMoney: summary.totalPocketMoney + statementTotals.income, totalSpent: summary.totalSpent + statementTotals.spent, remaining: summary.remaining === null ? null : summary.remaining + statementTotals.income - statementTotals.spent } : null}
         isLoading={summaryLoading}
         isError={summaryError}
         onRetry={() => void refetchSummary()}
         onSetupAllowance={openAllowanceModal}
       />
 
-      <StatementReview />
+      <StatementReview onTotalsChange={(delta) => setStatementTotals((value) => ({ spent: value.spent + delta.spent, income: value.income + delta.income }))} />
       <GmailSettings period={summary?.period ?? null} />
       <SmsSettings />
 

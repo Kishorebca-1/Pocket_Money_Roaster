@@ -460,6 +460,9 @@ export const statementTransactionSchema = z.object({
   description: z.string().trim().min(1).max(120),
   date: isoDateSchema,
   category: categorySchema,
+  purposeKnown: z.boolean().default(true),
+  merchantType: z.enum(['ecommerce', 'grocery', 'food', 'transport', 'entertainment', 'education', 'personal_care', 'other']).default('other'),
+  necessary: z.boolean().default(false),
 });
 export type StatementTransaction = z.infer<typeof statementTransactionSchema>;
 export const statementUploadRequestSchema = z.object({ fileName: z.string().trim().min(1).max(200), mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']), base64Data: z.string().min(1) });
@@ -470,6 +473,10 @@ export const statementConfirmSchema = z.discriminatedUnion('direction', [
 ]);
 export type StatementUploadRequest = z.infer<typeof statementUploadRequestSchema>;
 export type StatementUploadResponse = z.infer<typeof statementUploadResponseSchema>;
+export const statementInsightsRequestSchema = z.object({ transactions: z.array(statementTransactionSchema).min(1).max(300) });
+export const statementInsightsResponseSchema = z.object({ byTypeAdvice: z.string().trim().min(1).max(500), byMonthAdvice: z.string().trim().min(1).max(500), source: z.enum(['grok', 'mock']) });
+export type StatementInsightsRequest = z.infer<typeof statementInsightsRequestSchema>;
+export type StatementInsightsResponse = z.infer<typeof statementInsightsResponseSchema>;
 export type StatementConfirm = z.infer<typeof statementConfirmSchema>;
 
 export const documentUploadResponseSchema = z.object({

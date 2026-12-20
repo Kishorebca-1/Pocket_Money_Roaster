@@ -64,6 +64,14 @@ export interface ChatAssistantItem {
   savedLocally: boolean;
 }
 
+export interface ChatStatementItem {
+  id: string;
+  role: 'statement';
+  createdAt: string;
+  source: 'gemini' | 'mock';
+  transactions: import('@pocket-roast/shared').StatementTransaction[];
+}
+
 export type ChatRetry =
   | { kind: 'expense'; payload: AiExpenseRequest; userText: string }
   | { kind: 'roast'; payload: AiRoastRequest; expense: Expense; savedLocally: boolean };
@@ -76,4 +84,4 @@ export interface ChatErrorItem {
   retry: ChatRetry;
 }
 
-export type ChatItem = ChatUserItem | ChatAssistantItem | ChatErrorItem;
+export type ChatItem = ChatUserItem | ChatAssistantItem | ChatStatementItem | ChatErrorItem;

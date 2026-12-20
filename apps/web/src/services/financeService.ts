@@ -12,6 +12,8 @@ import type {
   StatementUploadRequest,
   StatementUploadResponse,
   StatementConfirm,
+  StatementInsightsRequest,
+  StatementInsightsResponse,
   AiRoastRequest,
   AiRoastResponse,
   Allowance,
@@ -116,6 +118,9 @@ export const financeService = {
   },
   async confirmStatementItem(payload: StatementConfirm): Promise<void> {
     await apiRequest<{ saved: boolean }>('/api/ai/statement/confirm', { method: 'POST', body: payload });
+  },
+  async getStatementInsights(payload: StatementInsightsRequest): Promise<StatementInsightsResponse> {
+    return apiRequest<StatementInsightsResponse>('/api/ai/statement/insights', { method: 'POST', body: payload });
   },
 
   async getRoastVoice(

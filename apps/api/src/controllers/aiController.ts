@@ -10,6 +10,8 @@ import {
   statementConfirmSchema,
   statementUploadRequestSchema,
   statementUploadResponseSchema,
+  statementInsightsRequestSchema,
+  statementInsightsResponseSchema,
   type AiExpenseRequestParsed,
   type AiMotivationRequestParsed,
   type AiRoastRequestParsed,
@@ -22,6 +24,7 @@ import type { AiService } from '../services/ai/index.js';
 import { analyzeUploadedDocument } from '../services/ai/documentAnalyzer.js';
 import { evaluatePurchaseAdvice } from '../services/ai/purchaseAdvisor.js';
 import { coachWithGrok, type CoachSnapshot } from '../services/ai/grokCoach.js';
+import { analyzeStatementInsights } from '../services/ai/grokCoach.js';
 import { analyzeStatement } from '../services/ai/statementAnalyzer.js';
 import { computeDashboardSummary } from '@pocket-roast/shared';
 import { synthesizeRoastVoice } from '../services/ai/voice.js';
@@ -37,6 +40,7 @@ export interface AiController {
   financialCoach: RequestHandler;
   statementUpload: RequestHandler;
   statementConfirm: RequestHandler;
+  statementInsights: RequestHandler;
 }
 
 export function createAiController(aiService: AiService, config?: AppConfig): AiController {
@@ -100,6 +104,8 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
       const input = financialCoachRequestSchema.parse(req.body);
       const [allowance, expenses] = await Promise.all([req.store.allowances.get(req.user.id), req.store.expenses.list(req.user.id)]);
       const summary = computeDashboardSummary(allowance, expenses);
+      const { data: gmailRows, error: gmailError } = await (await import('@supabase/supabase-js')).createClient(config!.supabaseUrl!, config!.supabasePublishableKey!, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${req.accessToken}` } } }).from('gmail_transactions').select('amount,transaction_date,transaction_type').eq('user_id', req.user.id).order('transaction_date', { ascending: false }).limit(250);
+      if (gmailError) throw gmailError;
       const categoryTotals = new Map<string, number>();
       for (const expense of expenses) {
         if (summary.period && expense.date >= summary.period.start && expense.date <= summary.period.end) {
@@ -110,6 +116,8 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
         configured: summary.configured, active: summary.active, periodType: allowance?.periodType ?? null,
         budget: summary.totalPocketMoney, spent: summary.totalSpent, remaining: summary.remaining,
         expenses: summary.expenseCountInPeriod,
+        history: expenses.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(-60).map(({ date, amount, category }) => ({ date, amount, category })),
+        gmail: (gmailRows ?? []).filter((row) => row.transaction_type === 'expense' || row.transaction_type === 'income' || row.transaction_type === 'refund').map((row) => ({ date: row.transaction_date, amount: Number(row.amount), type: row.transaction_type })),
         categories: [...categoryTotals.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total).slice(0, 4),
       };
       const response = await coachWithGrok(input, snapshot, config?.grokApiKey ?? null, config?.grokModel ?? 'grok-3-mini');
@@ -120,6 +128,12 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
       const input = statementUploadRequestSchema.parse(req.body);
       const response = await analyzeStatement(input, config!);
       res.status(200).json(statementUploadResponseSchema.parse(response));
+    }),
+
+    statementInsights: asyncHandler(async (req, res) => {
+      const input = statementInsightsRequestSchema.parse(req.body);
+      const response = await analyzeStatementInsights(input, config?.grokApiKey ?? null, config?.grokModel ?? 'grok-3-mini');
+      res.status(200).json(statementInsightsResponseSchema.parse(response));
     }),
 
     statementConfirm: asyncHandler(async (req, res) => {
