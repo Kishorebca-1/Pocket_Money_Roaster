@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { formatINR } from '../lib/format';
 import { GmailSettings } from '../components/dashboard/GmailSettings';
 import { SmsSettings } from '../components/dashboard/SmsSettings';
+import { SmsTransactions } from '../components/dashboard/SmsTransactions';
 
 export default function DashboardPage(): JSX.Element {
   const toast = useToast();
@@ -155,6 +156,7 @@ export default function DashboardPage(): JSX.Element {
       <StatementReview onTotalsChange={(delta) => setStatementTotals((value) => ({ spent: value.spent + delta.spent, income: value.income + delta.income }))} />
       <GmailSettings period={summary?.period ?? null} />
       <SmsSettings />
+      <SmsTransactions />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <MentorCoach summary={summary} expenses={expenses} />

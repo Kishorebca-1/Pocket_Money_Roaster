@@ -35,6 +35,10 @@ import type { HealthResponse } from '../types';
  * never call fetch directly, which keeps endpoint details in one place.
  */
 export const financeService = {
+  async getSmsTransactions(): Promise<Array<{ id: string; sender: string; merchant: string | null; amount: number | null; transaction_type: string; transaction_date: string }>> {
+    const response = await apiRequest<{ transactions: Array<{ id: string; sender: string; merchant: string | null; amount: number | null; transaction_type: string; transaction_date: string }> }>('/api/sms/transactions');
+    return response.transactions;
+  },
   async getSavingsBalance(): Promise<number> {
     const response = await apiRequest<{ balance: number }>('/api/savings');
     return response.balance;

@@ -85,7 +85,7 @@ export function GmailSettings({ period }: { period: AllowancePeriod | null }): J
           </div>
           {status?.connected ? <div className="mt-5 border-t border-navy-100 pt-4">
             <h3 className="text-sm font-bold text-navy">Detected transactions</h3>
-            {visibleTransactions.length ? <ul className="mt-2 divide-y divide-navy-100" aria-label="Gmail transactions">
+            {visibleTransactions.length ? <ul className="mt-2 max-h-80 overflow-y-auto overscroll-contain divide-y divide-navy-100 pr-2" tabIndex={0} aria-label="Gmail transactions">
               {visibleTransactions.map((transaction) => {
                 const kind = direction(transaction.transaction_type);
                 return <li key={transaction.id} className="flex items-center gap-3 py-3">
