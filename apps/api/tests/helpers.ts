@@ -4,6 +4,7 @@ import { createMemoryBackend, type MemoryBackend } from '../src/database/memory.
 import type { AuthService } from '../src/database/types.js';
 import type { AiProvider } from '../src/services/ai/types.js';
 import { createMockAiProvider } from '../src/services/ai/mock.js';
+import type { SmsWebhookIngestFn } from '../src/services/smsService.js';
 
 export const testConfig: AppConfig = {
   nodeEnv: 'test',
@@ -37,6 +38,7 @@ export interface TestContext {
 export function createTestContext(overrides: {
   config?: Partial<AppConfig>;
   aiProvider?: AiProvider;
+  smsWebhookIngest?: SmsWebhookIngestFn;
 } = {}): TestContext {
   const backend = createMemoryBackend();
   const config: AppConfig = { ...testConfig, ...overrides.config };
@@ -45,6 +47,7 @@ export function createTestContext(overrides: {
     aiProvider: overrides.aiProvider ?? createMockAiProvider(),
     authService: fakeAuthService,
     createStoreForUser: (user) => backend.createStoreForUser(user.id),
+    smsWebhookIngest: overrides.smsWebhookIngest,
   });
   return { app, backend };
 }

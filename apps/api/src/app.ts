@@ -24,6 +24,7 @@ import { createGmailRouter } from './routes/gmail.routes.js';
 import { createGmailController } from './controllers/gmailController.js';
 import { createSmsController } from './controllers/smsController.js';
 import { createSmsRouter } from './routes/sms.routes.js';
+import type { SmsWebhookIngestFn } from './services/smsService.js';
 import { createAiProvider, createAiService, type AiProvider, type AiService } from './services/ai/index.js';
 import { AppError, ServiceUnavailableError } from './utils/errors.js';
 import { IdempotencyStore } from './utils/idempotency.js';
@@ -39,6 +40,7 @@ export interface CreateAppOptions {
   /** Override request-scoped DataStore creation (tests use an in-memory backend). */
   createStoreForUser?: (user: AuthUser, accessToken: string) => DataStore;
   idempotency?: IdempotencyStore;
+  smsWebhookIngest?: SmsWebhookIngestFn;
 }
 
 export function createApp(options: CreateAppOptions): Express {
@@ -94,7 +96,7 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   const limiters = createRateLimiters(config.nodeEnv !== 'test');
-  const smsController = createSmsController(config);
+  const smsController = createSmsController(config, options.smsWebhookIngest);
   app.post('/api/sms/webhook', limiters.api, smsController.webhook!);
   app.get('/api/health', createHealthHandler(config));
   app.use('/api', limiters.api);
