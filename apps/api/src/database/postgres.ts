@@ -135,9 +135,27 @@ function importKey(input: Pick<ExpenseInput, 'amount' | 'description' | 'categor
   return `${input.date}|${Number(input.amount).toFixed(2)}|${input.description.trim().toLowerCase()}|${input.category}`;
 }
 
+export function normalizePgConnectionString(connectionString: string): string {
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+    const useLibpqCompat = parsed.searchParams.get('uselibpqcompat')?.toLowerCase();
+    if (
+      !useLibpqCompat &&
+      (sslMode === 'require' || sslMode === 'prefer' || sslMode === 'verify-ca')
+    ) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+      return parsed.toString();
+    }
+    return connectionString;
+  } catch {
+    return connectionString;
+  }
+}
+
 export function createPgPool(databaseUrl: string): Pool {
   return new Pool({
-    connectionString: databaseUrl,
+    connectionString: normalizePgConnectionString(databaseUrl),
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,

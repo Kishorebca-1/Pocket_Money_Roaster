@@ -7,6 +7,7 @@ import {
   type SmsWebhookIngestFn,
   type SmsWebhookIngestParams,
 } from '../src/services/smsService.js';
+import { normalizePgConnectionString } from '../src/database/postgres.js';
 import { UnauthorizedError } from '../src/utils/errors.js';
 import { authHeader, createTestContext } from './helpers.js';
 
@@ -230,5 +231,22 @@ describe('Authenticated /api/sms device and transaction routes (DataStore)', () 
     const tx = await request(app).get('/api/sms/transactions').set(authHeader('user-1'));
     expect(tx.status).toBe(200);
     expect(tx.body.transactions).toEqual([]);
+  });
+});
+
+describe('normalizePgConnectionString', () => {
+  it('upgrades sslmode=require/prefer/verify-ca to verify-full unless uselibpqcompat is set', () => {
+    expect(
+      normalizePgConnectionString('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require'),
+    ).toBe('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=verify-full');
+    expect(
+      normalizePgConnectionString('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=prefer'),
+    ).toBe('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=verify-full');
+    expect(
+      normalizePgConnectionString('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require&uselibpqcompat=true'),
+    ).toBe('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require&uselibpqcompat=true');
+    expect(
+      normalizePgConnectionString('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=verify-full'),
+    ).toBe('postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=verify-full');
   });
 });
