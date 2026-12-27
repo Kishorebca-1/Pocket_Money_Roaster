@@ -160,6 +160,28 @@ describe('POST /api/sms/webhook', () => {
     expect(revoked.status).toBe(401);
   });
 
+  it('accepts device token via ?token= query parameter when no Authorization header is sent', async () => {
+    const { ingest, saved } = createMemorySmsIngest();
+    const { app } = createTestContext({ smsWebhookIngest: ingest });
+
+    const res = await request(app)
+      .post(`/api/sms/webhook?token=${VALID_TOKEN}`)
+      .send({
+        sender: 'VM-HDFCBK',
+        content: 'A/c XX4321 debited by Rs. 199.00 at ZOMATO Ref 7766554433',
+        receivedAt: '2026-12-27T12:30:00+05:30',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ accepted: true, processed: true, duplicate: false });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      tokenHash: VALID_TOKEN_HASH,
+      amount: 199,
+      transactionType: 'expense',
+    });
+  });
+
   it('rejects invalid timestamps with 400', async () => {
     const { ingest } = createMemorySmsIngest();
     const { app } = createTestContext({ smsWebhookIngest: ingest });

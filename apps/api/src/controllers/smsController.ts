@@ -15,12 +15,19 @@ import { asyncHandler } from '../utils/http.js';
 
 const registration = z.object({ name: z.string().trim().min(1).max(80) }).strict();
 
+const DEVICE_TOKEN_RE = /^sms_[A-Za-z0-9_-]{40,}$/;
+
 function credential(req: Parameters<RequestHandler>[0]): string {
   const auth = req.header('authorization') ?? '';
-  if (!/^Bearer sms_[A-Za-z0-9_-]{40,}$/.test(auth)) {
-    throw new UnauthorizedError('Invalid device credential.');
+  if (auth.startsWith('Bearer ')) {
+    const token = auth.slice(7);
+    if (DEVICE_TOKEN_RE.test(token)) return token;
   }
-  return auth.slice(7);
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  if (DEVICE_TOKEN_RE.test(queryToken)) {
+    return queryToken;
+  }
+  throw new UnauthorizedError('Invalid device credential.');
 }
 
 export function createSmsController(
@@ -43,7 +50,7 @@ export function createSmsController(
         id,
         name: input.data.name,
         token,
-        webhookUrl: `${config.nodeEnv === 'production' ? 'https' : 'http'}://${req.get('host')}/api/sms/webhook`,
+        webhookUrl: `${config.nodeEnv === 'production' ? 'https' : 'http'}://${req.get('host')}/api/sms/webhook?token=${token}`,
         status: 'connected',
       });
     }),
@@ -61,7 +68,7 @@ export function createSmsController(
       res.json({
         ...device,
         token,
-        webhookUrl: `${config.nodeEnv === 'production' ? 'https' : 'http'}://${req.get('host')}/api/sms/webhook`,
+        webhookUrl: `${config.nodeEnv === 'production' ? 'https' : 'http'}://${req.get('host')}/api/sms/webhook?token=${token}`,
       });
     }),
     disconnect: asyncHandler(async (req, res) => {
