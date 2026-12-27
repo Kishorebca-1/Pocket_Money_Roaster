@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -105,5 +105,41 @@ describe('auth form validation (no Neon Auth credentials required)', () => {
     await user.type(screen.getByLabelText('Confirm password'), 'longenough2');
     await user.click(screen.getByRole('button', { name: 'Create Account' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match.');
+  });
+});
+
+describe('Neon Auth OAuth callback verifier exchange', () => {
+  it('forwards neon_auth_session_verifier to /get-session and strips it from the URL', async () => {
+    vi.stubEnv('VITE_NEON_AUTH_URL', 'https://auth.example.neon.tech/neondb/auth');
+    vi.resetModules();
+
+    window.history.replaceState({}, '', '/chat?neon_auth_session_verifier=verif_abc123&tab=overview');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          user: { id: 'user-1', email: 'student@example.com', name: 'Student' },
+          session: { id: 'sess-1', userId: 'user-1' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const { neonAuth } = await import('../lib/neonAuth');
+      const session = await neonAuth.getSession();
+
+      expect(session?.user.email).toBe('student@example.com');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://auth.example.neon.tech/neondb/auth/get-session?neon_auth_session_verifier=verif_abc123',
+        expect.objectContaining({ method: 'GET', credentials: 'include' }),
+      );
+      expect(window.location.search).toBe('?tab=overview');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubEnv('VITE_NEON_AUTH_URL', '');
+      window.history.replaceState({}, '', '/');
+      vi.resetModules();
+    }
   });
 });

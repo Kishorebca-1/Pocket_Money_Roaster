@@ -181,3 +181,94 @@ begin
   );
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Gmail integration tables
+-- ---------------------------------------------------------------------------
+create table if not exists public.gmail_connections (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique,
+  email text not null,
+  encrypted_refresh_token text not null,
+  last_sync_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists gmail_connections_set_updated_at on public.gmail_connections;
+create trigger gmail_connections_set_updated_at
+  before update on public.gmail_connections
+  for each row execute function public.set_updated_at();
+
+create table if not exists public.gmail_transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  message_id text not null,
+  reference_id text,
+  fingerprint text not null,
+  amount numeric(12, 2) not null,
+  transaction_date date not null,
+  merchant text,
+  transaction_type text not null check (transaction_type in ('income', 'expense', 'refund', 'transfer', 'unknown')),
+  account_identifier text,
+  created_at timestamptz not null default now(),
+  unique (user_id, message_id),
+  unique (user_id, fingerprint)
+);
+
+create index if not exists gmail_transactions_user_date_idx
+  on public.gmail_transactions (user_id, transaction_date desc, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- Savings bank table & atomic balance mutation function
+-- ---------------------------------------------------------------------------
+create table if not exists public.savings_bank (
+  user_id uuid primary key,
+  balance numeric(12, 2) not null default 0 check (balance >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists savings_bank_set_updated_at on public.savings_bank;
+create trigger savings_bank_set_updated_at
+  before update on public.savings_bank
+  for each row execute function public.set_updated_at();
+
+create or replace function public.change_savings_balance(
+  p_user_id uuid,
+  p_amount numeric,
+  p_action text
+)
+returns numeric
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_balance numeric(12, 2);
+begin
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'Amount must be positive';
+  end if;
+
+  insert into public.savings_bank (user_id, balance)
+  values (p_user_id, 0)
+  on conflict (user_id) do nothing;
+
+  if p_action = 'add' then
+    update public.savings_bank
+    set balance = round((balance + p_amount)::numeric, 2)
+    where user_id = p_user_id
+    returning balance into v_balance;
+  elsif p_action = 'withdraw' then
+    update public.savings_bank
+    set balance = greatest(0, round((balance - p_amount)::numeric, 2))
+    where user_id = p_user_id
+    returning balance into v_balance;
+  else
+    raise exception 'Unsupported savings action: %', p_action;
+  end if;
+
+  return coalesce(v_balance, 0);
+end;
+$$;

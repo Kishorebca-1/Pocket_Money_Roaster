@@ -145,10 +145,30 @@ function normalizeSessionPayload(payload: unknown): AuthSession | null {
   };
 }
 
+function consumeOAuthSessionVerifier(): string | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const verifier = url.searchParams.get('neon_auth_session_verifier');
+  if (!verifier) return null;
+  url.searchParams.delete('neon_auth_session_verifier');
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  try {
+    window.history.replaceState(window.history.state, '', nextUrl);
+  } catch {
+    // Ignore history API errors in restricted environments.
+  }
+  return verifier;
+}
+
 export const neonAuth = {
   async getSession(): Promise<AuthSession | null> {
     if (!isNeonAuthConfigured) return null;
-    const { data, error } = await authFetch<unknown>('/get-session', { method: 'GET' });
+    const verifier = consumeOAuthSessionVerifier();
+    if (verifier) clearCachedToken();
+    const path = verifier
+      ? `/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`
+      : '/get-session';
+    const { data, error } = await authFetch<unknown>(path, { method: 'GET' });
     if (error || !data) return null;
     return normalizeSessionPayload(data);
   },
