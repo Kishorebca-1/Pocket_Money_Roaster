@@ -9,8 +9,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
-  SUPABASE_URL: z.string().url().optional().or(z.literal('')),
-  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional().or(z.literal('')),
+  DATABASE_URL: z.string().min(1).optional().or(z.literal('')),
+  NEON_AUTH_URL: z.string().url().optional().or(z.literal('')),
   GEMINI_API_KEY: z.string().min(1).optional().or(z.literal('')),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   GROK_API_KEY: z.string().min(1).optional().or(z.literal('')),
@@ -28,8 +28,8 @@ export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
   clientOrigins: string[];
-  supabaseUrl: string | null;
-  supabasePublishableKey: string | null;
+  databaseUrl: string | null;
+  neonAuthUrl: string | null;
   geminiApiKey: string | null;
   geminiModel: string;
   grokApiKey: string | null;
@@ -58,8 +58,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     nodeEnv: values.NODE_ENV,
     port: values.PORT,
     clientOrigins: origins.length > 0 ? origins : ['http://localhost:5173'],
-    supabaseUrl: values.SUPABASE_URL || null,
-    supabasePublishableKey: values.SUPABASE_PUBLISHABLE_KEY || null,
+    databaseUrl: values.DATABASE_URL || null,
+    neonAuthUrl: values.NEON_AUTH_URL || null,
     geminiApiKey: values.GEMINI_API_KEY || null,
     geminiModel: values.GEMINI_MODEL,
     grokApiKey: values.GROK_API_KEY || null,
@@ -74,8 +74,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   };
 }
 
-export function isSupabaseConfigured(config: AppConfig): boolean {
-  return Boolean(config.supabaseUrl && config.supabasePublishableKey);
+export function isDatabaseConfigured(config: AppConfig): boolean {
+  return Boolean(config.databaseUrl);
+}
+
+export function isNeonAuthConfigured(config: AppConfig): boolean {
+  return Boolean(config.neonAuthUrl);
 }
 
 export function isGeminiConfigured(config: AppConfig): boolean {

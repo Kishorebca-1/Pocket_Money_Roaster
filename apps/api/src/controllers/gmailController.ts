@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { RequestHandler } from 'express';
 
-import { createClient } from '@supabase/supabase-js';
+import type { Pool } from 'pg';
 import type { AppConfig } from '../config/env.js';
 import { ServiceUnavailableError, ValidationError } from '../utils/errors.js';
 import { asyncHandler } from '../utils/http.js';
@@ -57,9 +57,9 @@ async function googleApi(config: AppConfig, accessToken: string, url: string, in
   }
   return response.json();
 }
-function client(config: AppConfig, token: string) {
-  if (!config.supabaseUrl || !config.supabasePublishableKey) throw new ServiceUnavailableError('AUTH_NOT_CONFIGURED', 'Sign-in is not configured.');
-  return createClient(config.supabaseUrl, config.supabasePublishableKey, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
+function requirePool(pool: Pool | null): Pool {
+  if (!pool) throw new ServiceUnavailableError('DATABASE_NOT_CONFIGURED', 'Database is not configured.');
+  return pool;
 }
 function financial(s: string): boolean { return /\b(debit(?:ed)?|credit(?:ed)?|upi|payment|paid|purchase|receipt|recharge|subscription|bill|refund|transaction|transfer)\b/i.test(s); }
 function extract(text: string, messageDate?: string): { amount: number; date: string; merchant: string; type: string; reference: string | null; account: string | null } | null {
@@ -78,14 +78,19 @@ function extract(text: string, messageDate?: string): { amount: number; date: st
   const merchant = text.match(/(?: at | to | from )([A-Z][A-Z0-9 &.'-]{1,45})/i)?.[1]?.trim() ?? 'Financial transaction';
   return { amount: Number(amount), date, merchant, type, reference, account };
 }
-export function createGmailController(config: AppConfig): Record<string, RequestHandler> {
+export function createGmailController(config: AppConfig, pool: Pool | null = null): Record<string, RequestHandler> {
   return {
     transactions: asyncHandler(async (req, res) => {
-      const { data, error } = await client(config, req.accessToken!).from('gmail_transactions')
-        .select('id,message_id,reference_id,amount,transaction_date,merchant,transaction_type,account_identifier,created_at')
-        .eq('user_id', req.user!.id).order('transaction_date', { ascending: false }).order('created_at', { ascending: false }).limit(250);
-      if (error) throw error;
-      res.status(200).json({ transactions: data ?? [] });
+      const db = requirePool(pool);
+      const { rows } = await db.query(
+        `select id, message_id, reference_id, amount, transaction_date, merchant, transaction_type, account_identifier, created_at
+         from public.gmail_transactions
+         where user_id = $1
+         order by transaction_date desc, created_at desc
+         limit 250`,
+        [req.user!.id],
+      );
+      res.status(200).json({ transactions: rows });
     }),
     connect: asyncHandler(async (req, res) => {
       const state = randomBytes(32).toString('base64url'); states.set(state, { userId: req.user!.id, accessToken: req.accessToken!, expires: Date.now() + 10 * 60_000 });
@@ -97,44 +102,82 @@ export function createGmailController(config: AppConfig): Record<string, Request
       const tokens = await tokenRequest(config, new URLSearchParams({ code: String(req.query.code ?? ''), client_id: config.googleClientId!, client_secret: config.googleClientSecret!, redirect_uri: config.googleRedirectUri!, grant_type: 'authorization_code' }));
       if (!tokens.refresh_token) throw new ValidationError('Google did not return a refresh token. Disconnect the app in Google Account settings and try again.');
       const profile = await googleApi(config, String(tokens.access_token), 'https://gmail.googleapis.com/gmail/v1/users/me/profile');
-      const supabase = createClient(config.supabaseUrl!, config.supabasePublishableKey!, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${saved.accessToken}` } } });
-      const { error } = await supabase.from('gmail_connections').upsert({ user_id: saved.userId, email: profile.emailAddress, encrypted_refresh_token: encrypt(String(tokens.refresh_token), config) });
-      if (error) throw error;
+      const db = requirePool(pool);
+      await db.query(
+        `insert into public.gmail_connections (user_id, email, encrypted_refresh_token)
+         values ($1, $2, $3)
+         on conflict (user_id) do update
+           set email = excluded.email,
+               encrypted_refresh_token = excluded.encrypted_refresh_token`,
+        [saved.userId, profile.emailAddress, encrypt(String(tokens.refresh_token), config)],
+      );
       res.redirect(`${config.clientOrigins[0]}/dashboard?gmail=connected`);
     }),
     status: asyncHandler(async (req, res) => {
-      const { data, error } = await client(config, req.accessToken!).from('gmail_connections').select('email,last_sync_at').eq('user_id', req.user!.id).maybeSingle();
-      if (error) throw error;
-      const { count } = await client(config, req.accessToken!).from('gmail_transactions').select('id', { count: 'exact', head: true }).eq('user_id', req.user!.id);
-      res.json({ connected: Boolean(data), email: data?.email ?? null, lastSyncAt: data?.last_sync_at ?? null, detected: count ?? 0 });
+      const db = requirePool(pool);
+      const { rows: connRows } = await db.query<{ email: string; last_sync_at: string | null }>(
+        `select email, last_sync_at from public.gmail_connections where user_id = $1 limit 1`,
+        [req.user!.id],
+      );
+      const { rows: countRows } = await db.query<{ count: string }>(
+        `select count(*)::text as count from public.gmail_transactions where user_id = $1`,
+        [req.user!.id],
+      );
+      const conn = connRows[0] ?? null;
+      res.json({ connected: Boolean(conn), email: conn?.email ?? null, lastSyncAt: conn?.last_sync_at ?? null, detected: Number(countRows[0]?.count ?? 0) });
     }),
     sync: asyncHandler(async (req, res) => {
-      const db = client(config, req.accessToken!); const { data, error } = await db.from('gmail_connections').select('*').eq('user_id', req.user!.id).maybeSingle();
-      if (error) throw error; if (!data) throw new ValidationError('Connect Gmail before syncing.');
+      const db = requirePool(pool);
+      const { rows: connRows } = await db.query<{ encrypted_refresh_token: string }>(
+        `select encrypted_refresh_token from public.gmail_connections where user_id = $1 limit 1`,
+        [req.user!.id],
+      );
+      const data = connRows[0];
+      if (!data) throw new ValidationError('Connect Gmail before syncing.');
       const tokens = await tokenRequest(config, new URLSearchParams({ refresh_token: decrypt(data.encrypted_refresh_token, config), client_id: config.googleClientId!, client_secret: config.googleClientSecret!, grant_type: 'refresh_token' }));
       const listed = await googleApi(config, String(tokens.access_token), 'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=newer_than%3A1y&maxResults=100'); let detected = 0; let inserted = 0;
       for (const item of listed.messages ?? []) {
-        if (!item.id) continue; const old = await db.from('gmail_transactions').select('id').eq('user_id', req.user!.id).eq('message_id', item.id).maybeSingle();
+        if (!item.id) continue;
+        const { rows: oldRows } = await db.query<{ id: string }>(
+          `select id from public.gmail_transactions where user_id = $1 and message_id = $2 limit 1`,
+          [req.user!.id, item.id],
+        );
         const msg = await googleApi(config, String(tokens.access_token), `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(item.id)}?format=full`);
         const relevantHeaders = (msg.payload?.headers ?? []).filter((h: { name?: string }) => ['subject','from','date'].includes((h.name ?? '').toLowerCase()));
         const parts = [msg.snippet ?? '', ...relevantHeaders.map((h: { value?: string }) => h.value ?? '')];
         const messageDate = relevantHeaders.find((h: { name?: string }) => (h.name ?? '').toLowerCase() === 'date')?.value;
         const record = extract(parts.join(' '), messageDate); if (!record) continue; detected++;
         const fingerprint = createHash('sha256').update(`${record.date}|${record.amount}|${record.merchant.toLowerCase()}|${record.type}|${record.reference ?? ''}`).digest('hex');
-        const values = { reference_id: record.reference, fingerprint, amount: record.amount, transaction_date: record.date, merchant: record.merchant.slice(0, 120), transaction_type: record.type, account_identifier: record.account };
-        const result = old.data
-          ? await db.from('gmail_transactions').update(values).eq('user_id', req.user!.id).eq('id', old.data.id)
-          : await db.from('gmail_transactions').insert({ id: randomUUID(), user_id: req.user!.id, message_id: item.id, ...values });
-        if (!result.error && !old.data) inserted++;
+        if (oldRows[0]) {
+          await db.query(
+            `update public.gmail_transactions
+             set reference_id = $1, fingerprint = $2, amount = $3, transaction_date = $4, merchant = $5, transaction_type = $6, account_identifier = $7
+             where user_id = $8 and id = $9`,
+            [record.reference, fingerprint, record.amount, record.date, record.merchant.slice(0, 120), record.type, record.account, req.user!.id, oldRows[0].id],
+          );
+        } else {
+          await db.query(
+            `insert into public.gmail_transactions (id, user_id, message_id, reference_id, fingerprint, amount, transaction_date, merchant, transaction_type, account_identifier)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             on conflict do nothing`,
+            [randomUUID(), req.user!.id, item.id, record.reference, fingerprint, record.amount, record.date, record.merchant.slice(0, 120), record.type, record.account],
+          );
+          inserted++;
+        }
       }
-      await db.from('gmail_connections').update({ last_sync_at: new Date().toISOString() }).eq('user_id', req.user!.id);
+      await db.query(`update public.gmail_connections set last_sync_at = now() where user_id = $1`, [req.user!.id]);
       res.json({ scanned: listed.messages?.length ?? 0, detected, inserted });
     }),
     disconnect: asyncHandler(async (req, res) => {
-      const db = client(config, req.accessToken!); const { data } = await db.from('gmail_connections').select('encrypted_refresh_token').eq('user_id', req.user!.id).maybeSingle();
+      const db = requirePool(pool);
+      const { rows } = await db.query<{ encrypted_refresh_token: string }>(
+        `select encrypted_refresh_token from public.gmail_connections where user_id = $1 limit 1`,
+        [req.user!.id],
+      );
+      const data = rows[0];
       if (data) { try { requireGoogle(config); await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: decrypt(data.encrypted_refresh_token, config) }) }); } catch { /* Google may already have revoked it. */ } }
-      const { error } = await db.from('gmail_connections').delete().eq('user_id', req.user!.id); if (error) throw error;
-      const removed = await db.from('gmail_transactions').delete().eq('user_id', req.user!.id); if (removed.error) throw removed.error;
+      await db.query(`delete from public.gmail_connections where user_id = $1`, [req.user!.id]);
+      await db.query(`delete from public.gmail_transactions where user_id = $1`, [req.user!.id]);
       res.json({ disconnected: true });
     }),
   };

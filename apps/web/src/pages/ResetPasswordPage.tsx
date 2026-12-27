@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthLayout } from '../components/auth/AuthLayout';
 import { friendlyAuthError, useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { authNotConfiguredMessage, supabase } from '../lib/supabase';
+import { authNotConfiguredMessage, neonAuth } from '../lib/neonAuth';
 
 type Status = 'checking' | 'ready' | 'invalid';
 
@@ -18,59 +18,25 @@ export default function ResetPasswordPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const [resetToken, setResetToken] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!supabase || !configured) {
+    if (!configured) {
       setStatus('invalid');
       return;
     }
-    const client = supabase;
-    let cancelled = false;
     const search = new URLSearchParams(window.location.search);
-    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-
-    if (search.get('error') || hash.get('error')) {
+    if (search.get('error')) {
       setStatus('invalid');
       return;
     }
-
-    const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
-      if (!cancelled && (event === 'PASSWORD_RECOVERY' || session)) setStatus('ready');
-    });
-
-    async function resolveSession(): Promise<void> {
-      try {
-        const code = search.get('code');
-        if (code) {
-          const { error: exchangeError } = await client.auth.exchangeCodeForSession(code);
-          if (!cancelled) setStatus(exchangeError ? 'invalid' : 'ready');
-          return;
-        }
-        const { data } = await client.auth.getSession();
-        if (cancelled) return;
-        if (data.session) {
-          setStatus('ready');
-          return;
-        }
-        if (hash.get('access_token')) {
-          // detectSessionInUrl may still be processing the recovery hash; give it a moment.
-          window.setTimeout(() => {
-            void client.auth.getSession().then(({ data: later }) => {
-              if (!cancelled) setStatus(later.session ? 'ready' : 'invalid');
-            });
-          }, 1500);
-          return;
-        }
-        setStatus('invalid');
-      } catch {
-        if (!cancelled) setStatus('invalid');
-      }
+    const token = search.get('token');
+    if (token) {
+      setResetToken(token);
+      setStatus('ready');
+      return;
     }
-    void resolveSession();
-
-    return () => {
-      cancelled = true;
-      subscription.subscription.unsubscribe();
-    };
+    setStatus('invalid');
   }, [configured]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -84,19 +50,19 @@ export default function ResetPasswordPage(): JSX.Element {
       setError('Passwords do not match.');
       return;
     }
-    if (!supabase) {
-      setError(authNotConfiguredMessage());
+    if (!configured || !resetToken) {
+      setError(configured ? 'Reset token is missing. Please request a new reset link.' : authNotConfiguredMessage());
       return;
     }
     setSubmitting(true);
     try {
-      const { error: updateError } = await supabase.auth.updateUser({ password });
+      const { error: updateError } = await neonAuth.resetPassword(password, resetToken);
       if (updateError) {
         setError(friendlyAuthError(updateError));
         return;
       }
-      toast.success('Password updated. You are signed in.');
-      navigate('/chat', { replace: true });
+      toast.success('Password updated. Please log in with your new password.');
+      navigate('/login', { replace: true });
     } catch (unknownError) {
       setError(friendlyAuthError(unknownError));
     } finally {

@@ -1,5 +1,5 @@
 import { env } from './env';
-import { supabase } from './supabase';
+import { neonAuth } from './neonAuth';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -20,17 +20,15 @@ export class ApiError extends Error {
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
-  /** Pass null to force a guest request. Omit to use the current Supabase session automatically. */
+  /** Pass null to force a guest request. Omit to use the current Neon Auth session automatically. */
   token?: string | null;
   idempotencyKey?: string;
   signal?: AbortSignal;
 }
 
 export async function getAccessToken(): Promise<string | null> {
-  if (!supabase) return null;
   try {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? null;
+    return await neonAuth.getAccessToken();
   } catch {
     return null;
   }

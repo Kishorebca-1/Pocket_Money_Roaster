@@ -42,11 +42,48 @@ export interface GmailRepository {
   listTransactions(userId: string): Promise<GmailTransactionSummary[]>;
 }
 
+export interface SmsDeviceSummary {
+  id: string;
+  name: string;
+  created_at: string;
+  revoked_at: string | null;
+  last_received_at: string | null;
+  last_processed_at: string | null;
+}
+
+export interface SmsTransactionRecord {
+  id: string;
+  sender: string;
+  amount: number | null;
+  transaction_type: 'income' | 'expense' | 'refund' | 'transfer' | 'unknown';
+  merchant: string | null;
+  transaction_date: string;
+  reference_id: string | null;
+  account_identifier: string | null;
+  created_at: string;
+}
+
+export interface SmsRepository {
+  createDevice(
+    userId: string,
+    params: { id: string; name: string; tokenHash: string; encryptedToken: string },
+  ): Promise<void>;
+  listDevices(userId: string): Promise<SmsDeviceSummary[]>;
+  regenerateDevice(
+    userId: string,
+    id: string,
+    params: { tokenHash: string; encryptedToken: string },
+  ): Promise<{ id: string; name: string } | null>;
+  revokeDevice(userId: string, id: string): Promise<void>;
+  listTransactions(userId: string): Promise<SmsTransactionRecord[]>;
+}
+
 export interface DataStore {
   expenses: ExpenseRepository;
   allowances: AllowanceRepository;
   savings: SavingsRepository;
   gmail: GmailRepository;
+  sms: SmsRepository;
 }
 
 export interface AuthUser {

@@ -56,7 +56,7 @@ describe('friendly auth errors', () => {
   });
 });
 
-describe('auth form validation (no Supabase credentials required)', () => {
+describe('auth form validation (no Neon Auth credentials required)', () => {
   it('validates login fields before calling the auth service', async () => {
     const user = userEvent.setup();
     render(

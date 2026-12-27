@@ -2,14 +2,15 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { LIMITS } from '@pocket-roast/shared';
-import { isSupabaseConfigured, type AppConfig } from './config/env.js';
+import { isDatabaseConfigured, isNeonAuthConfigured, type AppConfig } from './config/env.js';
 import { createAllowanceController } from './controllers/allowanceController.js';
 import { createAiController } from './controllers/aiController.js';
 import { createDashboardController } from './controllers/dashboardController.js';
 import { createExpenseController } from './controllers/expenseController.js';
 import { createSavingsController } from './controllers/savingsController.js';
 import { createHealthHandler } from './controllers/healthController.js';
-import { createSupabaseAuthService, createRequestScopedStore } from './database/supabase.js';
+import { createNeonAuthService } from './database/neonAuth.js';
+import { createPgPool, createPostgresSmsWebhookIngest, createPostgresStore } from './database/postgres.js';
 import type { AuthService, AuthUser, DataStore } from './database/types.js';
 import { createOptionalAuth, requireAuth } from './middleware/auth.js';
 import { createErrorHandler, notFoundHandler } from './middleware/error.js';
@@ -49,20 +50,24 @@ export function createApp(options: CreateAppOptions): Express {
   const idempotency = options.idempotency ?? new IdempotencyStore(LIMITS.idempotencyTtlMs);
   const aiService = options.aiService ?? createAiService(options.aiProvider ?? createAiProvider(config), idempotency);
 
-  const supabaseReady = isSupabaseConfigured(config);
+  const neonAuthReady = isNeonAuthConfigured(config);
+  const databaseReady = isDatabaseConfigured(config);
+  const pgPool = databaseReady ? createPgPool(config.databaseUrl!) : null;
+  const pgStore = pgPool ? createPostgresStore(pgPool) : null;
+
   const authService: AuthService =
     options.authService ??
-    (supabaseReady
-      ? createSupabaseAuthService(config.supabaseUrl!, config.supabasePublishableKey!)
+    (neonAuthReady
+      ? createNeonAuthService(config.neonAuthUrl!)
       : { async verifyToken() { return null; } });
 
   const createStoreForUser: (user: AuthUser, accessToken: string) => DataStore =
     options.createStoreForUser ??
-    ((_user, accessToken) => {
-      if (!supabaseReady) {
-        throw new ServiceUnavailableError('AUTH_NOT_CONFIGURED', 'Sign-in is not configured on this server.');
+    (() => {
+      if (pgStore) {
+        return pgStore;
       }
-      return createRequestScopedStore(config.supabaseUrl!, config.supabasePublishableKey!, accessToken);
+      throw new ServiceUnavailableError('DATABASE_NOT_CONFIGURED', 'Database is not configured on this server.');
     });
 
   const app = express();
@@ -96,7 +101,9 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   const limiters = createRateLimiters(config.nodeEnv !== 'test');
-  const smsController = createSmsController(config, options.smsWebhookIngest);
+  const smsWebhookIngest =
+    options.smsWebhookIngest ?? (pgPool ? createPostgresSmsWebhookIngest(pgPool) : undefined);
+  const smsController = createSmsController(config, smsWebhookIngest);
   app.post('/api/sms/webhook', limiters.api, smsController.webhook!);
   app.get('/api/health', createHealthHandler(config));
   app.use('/api', limiters.api);
@@ -123,7 +130,7 @@ export function createApp(options: CreateAppOptions): Express {
     createDashboardRouter(createDashboardController()),
   );
   app.use('/api/savings', optionalAuth, requireAuth, createSavingsRouter(createSavingsController()));
-  const gmailController = createGmailController(config);
+  const gmailController = createGmailController(config, pgPool);
   // Google redirects the browser without the Pocket Roast bearer header. The
   // callback validates its one-time state, which is bound to the initiating user.
   app.get('/api/gmail/callback', gmailController.callback!);

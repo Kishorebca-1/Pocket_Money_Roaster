@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import { isGeminiConfigured, isSupabaseConfigured, type AppConfig } from '../config/env.js';
+import { isDatabaseConfigured, isGeminiConfigured, isNeonAuthConfigured, type AppConfig } from '../config/env.js';
 
 export function createHealthHandler(config: AppConfig): RequestHandler {
   return (_req, res) => {
@@ -11,7 +11,10 @@ export function createHealthHandler(config: AppConfig): RequestHandler {
         mode: config.mockAi ? 'mock' : isGeminiConfigured(config) ? 'gemini' : 'unconfigured',
         model: config.mockAi || !isGeminiConfigured(config) ? null : config.geminiModel,
       },
-      auth: { configured: isSupabaseConfigured(config) },
+      auth: { configured: isNeonAuthConfigured(config), provider: 'neon' },
+      database: {
+        provider: isDatabaseConfigured(config) ? 'neon' : 'unconfigured',
+      },
     });
   };
 }

@@ -10,11 +10,19 @@ export const testConfig: AppConfig = {
   nodeEnv: 'test',
   port: 4000,
   clientOrigins: ['http://localhost:5173'],
-  supabaseUrl: 'https://example.supabase.co',
-  supabasePublishableKey: 'test-publishable-key',
+  databaseUrl: null,
+  neonAuthUrl: 'https://example.neonauth.local/neondb/auth',
   geminiApiKey: null,
   geminiModel: 'gemini-3.5-flash-lite',
+  grokApiKey: null,
+  grokModel: 'grok-3-mini',
   mockAi: true,
+  elevenLabsApiKey: null,
+  elevenLabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb',
+  googleClientId: null,
+  googleClientSecret: null,
+  googleRedirectUri: null,
+  gmailTokenEncryptionKey: null,
 };
 
 export const fakeAuthService: AuthService = {

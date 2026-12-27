@@ -14,13 +14,6 @@ export default defineConfig({
     target: 'es2020',
     sourcemap: false,
     chunkSizeWarningLimit: 900,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          supabase: ['@supabase/supabase-js'],
-        },
-      },
-    },
   },
   test: {
     environment: 'jsdom',

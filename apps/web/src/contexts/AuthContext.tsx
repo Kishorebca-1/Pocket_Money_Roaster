@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
 import { GUEST_MODE_KEY } from '@pocket-roast/shared';
-import { isSupabaseConfigured } from '../lib/env';
-import { supabase } from '../lib/supabase';
+import { isNeonAuthConfigured } from '../lib/env';
+import { neonAuth, subscribeAuthState, type AuthSession, type AuthUser } from '../lib/neonAuth';
 
 export interface AuthContextValue {
-  user: User | null;
-  session: Session | null;
+  user: AuthUser | null;
+  session: AuthSession | null;
   loading: boolean;
   configured: boolean;
   guestMode: boolean;
@@ -68,22 +67,22 @@ export function friendlyAuthError(error: unknown): string {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [loading, setLoading] = useState<boolean>(isNeonAuthConfigured);
   const [guestMode, setGuestMode] = useState<boolean>(() => readGuestFlag());
 
   useEffect(() => {
-    if (!supabase) {
+    if (!isNeonAuthConfigured) {
       setLoading(false);
       return;
     }
     let active = true;
-    supabase.auth
+    neonAuth
       .getSession()
-      .then(({ data }) => {
+      .then((nextSession) => {
         if (!active) return;
-        setSession(data.session);
-        if (data.session?.user) {
+        setSession(nextSession);
+        if (nextSession?.user) {
           setGuestMode(false);
           writeGuestFlag(false);
         }
@@ -93,7 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         if (active) setLoading(false);
       });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const unsubscribe = subscribeAuthState((nextSession) => {
       setSession(nextSession);
       if (nextSession?.user) {
         setGuestMode(false);
@@ -104,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
     return () => {
       active = false;
-      subscription.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
@@ -120,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   }, []);
 
   const signOut = useCallback(async () => {
-    if (supabase) await supabase.auth.signOut();
+    await neonAuth.signOut();
     writeGuestFlag(false);
     setGuestMode(false);
     setSession(null);
@@ -131,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       user: session?.user ?? null,
       session,
       loading,
-      configured: isSupabaseConfigured,
+      configured: isNeonAuthConfigured,
       guestMode,
       continueAsGuest,
       exitGuestMode,

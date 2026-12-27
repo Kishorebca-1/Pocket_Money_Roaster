@@ -8,7 +8,7 @@ import {
   type SmsWebhookIngestParams,
 } from '../src/services/smsService.js';
 import { UnauthorizedError } from '../src/utils/errors.js';
-import { createTestContext } from './helpers.js';
+import { authHeader, createTestContext } from './helpers.js';
 
 const VALID_TOKEN = 'sms_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef';
 const VALID_TOKEN_HASH = createHash('sha256').update(VALID_TOKEN).digest('hex');
@@ -169,5 +169,44 @@ describe('POST /api/sms/webhook', () => {
       .set('Authorization', `Bearer ${VALID_TOKEN}`)
       .send({ sender: 'HDFCBK', content: 'Rs 100 debited', receivedAt: 'not-a-date' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('Authenticated /api/sms device and transaction routes (DataStore)', () => {
+  it('registers, lists, regenerates, and disconnects SMS devices scoped to the user', async () => {
+    const { app } = createTestContext();
+
+    const created = await request(app)
+      .post('/api/sms/devices')
+      .set(authHeader('user-1'))
+      .send({ name: 'My Android' });
+    expect(created.status).toBe(201);
+    expect(created.body.name).toBe('My Android');
+    expect(created.body.token).toMatch(/^sms_/);
+
+    const list1 = await request(app).get('/api/sms/devices').set(authHeader('user-1'));
+    expect(list1.status).toBe(200);
+    expect(list1.body.devices).toHaveLength(1);
+    expect(list1.body.devices[0].id).toBe(created.body.id);
+
+    const list2 = await request(app).get('/api/sms/devices').set(authHeader('user-2'));
+    expect(list2.status).toBe(200);
+    expect(list2.body.devices).toHaveLength(0);
+
+    const regen = await request(app)
+      .post(`/api/sms/devices/${created.body.id}/regenerate`)
+      .set(authHeader('user-1'));
+    expect(regen.status).toBe(200);
+    expect(regen.body.token).toMatch(/^sms_/);
+
+    const disc = await request(app)
+      .delete(`/api/sms/devices/${created.body.id}`)
+      .set(authHeader('user-1'));
+    expect(disc.status).toBe(200);
+    expect(disc.body).toEqual({ disconnected: true });
+
+    const tx = await request(app).get('/api/sms/transactions').set(authHeader('user-1'));
+    expect(tx.status).toBe(200);
+    expect(tx.body.transactions).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Loader2, MailCheck } from 'lucide-react';
 import { AuthLayout } from '../components/auth/AuthLayout';
 import { friendlyAuthError, useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { authNotConfiguredMessage, supabase } from '../lib/supabase';
+import { authNotConfiguredMessage, neonAuth } from '../lib/neonAuth';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,22 +36,18 @@ export default function SignupPage(): JSX.Element {
       setError('Passwords do not match.');
       return;
     }
-    if (!supabase || !configured) {
+    if (!configured) {
       setError(authNotConfiguredMessage());
       return;
     }
     setSubmitting(true);
     try {
-      const { data, error: authError } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { emailRedirectTo: `${window.location.origin}/login?confirmed=1` },
-      });
+      const { data, error: authError } = await neonAuth.signUpWithEmail(email.trim(), password);
       if (authError) {
         setError(friendlyAuthError(authError));
         return;
       }
-      if (data.session) {
+      if (data) {
         toast.success('Account created. Welcome to Pocket Roast AI!');
         navigate('/chat', { replace: true });
         return;
@@ -66,13 +62,10 @@ export default function SignupPage(): JSX.Element {
 
   async function handleGoogleSignIn(): Promise<void> {
     setError(null);
-    if (!supabase || !configured) { setError(authNotConfiguredMessage()); return; }
+    if (!configured) { setError(authNotConfiguredMessage()); return; }
     setSubmitting(true);
     try {
-      const { error: authError } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: `${window.location.origin}/chat`, queryParams: { access_type: 'offline', prompt: 'consent' } },
-      });
+      const { error: authError } = await neonAuth.signInWithGoogle(`${window.location.origin}/chat`);
       if (authError) setError(friendlyAuthError(authError));
     } catch (unknownError) { setError(friendlyAuthError(unknownError)); }
     finally { setSubmitting(false); }

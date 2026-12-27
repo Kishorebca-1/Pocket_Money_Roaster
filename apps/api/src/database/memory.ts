@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Allowance, Expense, ExpenseInput, ExpenseSource } from '@pocket-roast/shared';
-import type { DataStore, ImportOutcome } from './types.js';
+import type { DataStore, ImportOutcome, SmsDeviceSummary, SmsTransactionRecord } from './types.js';
 
 interface UserState {
   expenses: Expense[];
   allowance: Allowance | null;
   savingsBalance: number;
   gmailTransactions: Array<{ amount: number; date: string; type: 'income' | 'expense' | 'refund' | 'transfer' | 'unknown' }>;
+  smsDevices: Array<SmsDeviceSummary & { tokenHash: string; encryptedToken: string }>;
+  smsTransactions: SmsTransactionRecord[];
 }
 
 function importKey(input: Pick<ExpenseInput, 'amount' | 'description' | 'category' | 'date'>): string {
@@ -30,7 +32,14 @@ export function createMemoryBackend(): MemoryBackend {
   const stateFor = (userId: string): UserState => {
     let state = users.get(userId);
     if (!state) {
-      state = { expenses: [], allowance: null, savingsBalance: 0, gmailTransactions: [] };
+      state = {
+        expenses: [],
+        allowance: null,
+        savingsBalance: 0,
+        gmailTransactions: [],
+        smsDevices: [],
+        smsTransactions: [],
+      };
       users.set(userId, state);
     }
     return state;
@@ -157,6 +166,43 @@ export function createMemoryBackend(): MemoryBackend {
         },
         gmail: {
           async listTransactions(ownerId) { return ownerId === userId ? stateFor(userId).gmailTransactions.slice() : []; },
+        },
+        sms: {
+          async createDevice(ownerId, params) {
+            if (ownerId !== userId) return;
+            stateFor(userId).smsDevices.unshift({
+              id: params.id,
+              name: params.name,
+              tokenHash: params.tokenHash,
+              encryptedToken: params.encryptedToken,
+              created_at: new Date().toISOString(),
+              revoked_at: null,
+              last_received_at: null,
+              last_processed_at: null,
+            });
+          },
+          async listDevices(ownerId) {
+            if (ownerId !== userId) return [];
+            return stateFor(userId).smsDevices.map(({ tokenHash: _th, encryptedToken: _et, ...rest }) => rest);
+          },
+          async regenerateDevice(ownerId, id, params) {
+            if (ownerId !== userId) return null;
+            const device = stateFor(userId).smsDevices.find((d) => d.id === id);
+            if (!device) return null;
+            device.tokenHash = params.tokenHash;
+            device.encryptedToken = params.encryptedToken;
+            device.revoked_at = null;
+            return { id: device.id, name: device.name };
+          },
+          async revokeDevice(ownerId, id) {
+            if (ownerId !== userId) return;
+            const device = stateFor(userId).smsDevices.find((d) => d.id === id);
+            if (device) device.revoked_at = new Date().toISOString();
+          },
+          async listTransactions(ownerId) {
+            if (ownerId !== userId) return [];
+            return stateFor(userId).smsTransactions.slice();
+          },
         },
       };
     },

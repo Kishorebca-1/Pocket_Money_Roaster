@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, Loader2, MailCheck } from 'lucide-react';
 import { AuthLayout } from '../components/auth/AuthLayout';
 import { useAuth } from '../contexts/AuthContext';
-import { authNotConfiguredMessage, supabase } from '../lib/supabase';
+import { authNotConfiguredMessage, neonAuth } from '../lib/neonAuth';
 
 export default function ForgotPasswordPage(): JSX.Element {
   const { configured } = useAuth();
@@ -19,15 +19,16 @@ export default function ForgotPasswordPage(): JSX.Element {
       setError('Please enter a valid email address.');
       return;
     }
-    if (!supabase || !configured) {
+    if (!configured) {
       setError(authNotConfiguredMessage());
       return;
     }
     setSubmitting(true);
     try {
-      const { error: authError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
+      const { error: authError } = await neonAuth.requestPasswordReset(
+        email.trim(),
+        `${window.location.origin}/reset-password`,
+      );
       if (authError) {
         const message = authError.message.toLowerCase();
         setError(

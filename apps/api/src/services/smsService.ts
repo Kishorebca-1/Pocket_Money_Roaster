@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import type { AppConfig } from '../config/env.js';
-import { ServiceUnavailableError, UnauthorizedError, ValidationError } from '../utils/errors.js';
+import { ServiceUnavailableError, ValidationError } from '../utils/errors.js';
 
 export const smsWebhookPayloadSchema = z
   .object({
@@ -139,39 +137,8 @@ export function computeSmsFingerprint(
     .digest('hex');
 }
 
-export function createSupabaseSmsWebhookIngest(config: AppConfig): SmsWebhookIngestFn {
-  return async (params) => {
-    if (!config.supabaseUrl || !config.supabasePublishableKey) {
-      throw new ServiceUnavailableError('AUTH_NOT_CONFIGURED', 'Sign-in is not configured.');
-    }
-
-    const client = createClient(config.supabaseUrl, config.supabasePublishableKey, {
-      auth: { persistSession: false },
-    });
-
-    const { data, error } = await client.rpc('ingest_sms_webhook', {
-      p_token_hash: params.tokenHash,
-      p_sender: params.sender,
-      p_amount: params.amount,
-      p_transaction_type: params.transactionType,
-      p_merchant: params.merchant,
-      p_transaction_date: params.transactionDate,
-      p_reference_id: params.referenceId,
-      p_account_identifier: params.accountIdentifier,
-      p_fingerprint: params.fingerprint,
-    });
-
-    if (error) throw error;
-
-    const result = data as { ok?: boolean; processed?: boolean; duplicate?: boolean } | null;
-    if (!result?.ok) {
-      throw new UnauthorizedError('Device credential is invalid or revoked.');
-    }
-
-    return {
-      ok: true,
-      processed: Boolean(result.processed),
-      duplicate: Boolean(result.duplicate),
-    };
+export function createUnconfiguredSmsWebhookIngest(): SmsWebhookIngestFn {
+  return async () => {
+    throw new ServiceUnavailableError('DATABASE_NOT_CONFIGURED', 'Database is not configured.');
   };
 }

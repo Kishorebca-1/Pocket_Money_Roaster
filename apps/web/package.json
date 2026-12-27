@@ -13,7 +13,6 @@
   "dependencies": {
     "@pocket-roast/shared": "*",
     "@react-three/fiber": "^8.17.10",
-    "@supabase/supabase-js": "^2.47.10",
     "@tanstack/react-query": "^5.62.7",
     "canvas-confetti": "^1.9.3",
     "lucide-react": "^0.468.0",

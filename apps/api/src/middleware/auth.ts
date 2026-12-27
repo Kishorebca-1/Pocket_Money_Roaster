@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { isSupabaseConfigured, type AppConfig } from '../config/env.js';
+import { isNeonAuthConfigured, type AppConfig } from '../config/env.js';
 import type { AuthService, AuthUser, DataStore } from '../database/types.js';
 import { ServiceUnavailableError, UnauthorizedError } from '../utils/errors.js';
 
@@ -10,7 +10,7 @@ export interface AuthMiddlewareDeps {
 }
 
 /**
- * Resolves a Supabase JWT when an Authorization: Bearer header is present.
+ * Resolves a Neon Auth JWT when an Authorization: Bearer header is present.
  * - No header => guest request continues (req.user stays undefined).
  * - Invalid/expired token => 401 so the client can refresh its session.
  * - Valid token => req.user + request-scoped DataStore (carrying the user's JWT) attached.
@@ -28,7 +28,7 @@ export function createOptionalAuth(deps: AuthMiddlewareDeps): RequestHandler {
       if (!scheme || scheme.toLowerCase() !== 'bearer' || !token || rest.length > 0) {
         throw new UnauthorizedError('Invalid authorization header.');
       }
-      if (!isSupabaseConfigured(deps.config)) {
+      if (!isNeonAuthConfigured(deps.config)) {
         throw new ServiceUnavailableError('AUTH_NOT_CONFIGURED', 'Sign-in is not configured on this server.');
       }
 

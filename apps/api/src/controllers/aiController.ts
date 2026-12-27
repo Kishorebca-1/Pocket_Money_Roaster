@@ -102,10 +102,12 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
         return;
       }
       const input = financialCoachRequestSchema.parse(req.body);
-      const [allowance, expenses] = await Promise.all([req.store.allowances.get(req.user.id), req.store.expenses.list(req.user.id)]);
+      const [allowance, expenses, gmailRows] = await Promise.all([
+        req.store.allowances.get(req.user.id),
+        req.store.expenses.list(req.user.id),
+        req.store.gmail.listTransactions(req.user.id),
+      ]);
       const summary = computeDashboardSummary(allowance, expenses);
-      const { data: gmailRows, error: gmailError } = await (await import('@supabase/supabase-js')).createClient(config!.supabaseUrl!, config!.supabasePublishableKey!, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${req.accessToken}` } } }).from('gmail_transactions').select('amount,transaction_date,transaction_type').eq('user_id', req.user.id).order('transaction_date', { ascending: false }).limit(250);
-      if (gmailError) throw gmailError;
       const categoryTotals = new Map<string, number>();
       for (const expense of expenses) {
         if (summary.period && expense.date >= summary.period.start && expense.date <= summary.period.end) {
@@ -117,7 +119,7 @@ export function createAiController(aiService: AiService, config?: AppConfig): Ai
         budget: summary.totalPocketMoney, spent: summary.totalSpent, remaining: summary.remaining,
         expenses: summary.expenseCountInPeriod,
         history: expenses.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(-60).map(({ date, amount, category }) => ({ date, amount, category })),
-        gmail: (gmailRows ?? []).filter((row) => row.transaction_type === 'expense' || row.transaction_type === 'income' || row.transaction_type === 'refund').map((row) => ({ date: row.transaction_date, amount: Number(row.amount), type: row.transaction_type })),
+        gmail: gmailRows.filter((row) => row.type === 'expense' || row.type === 'income' || row.type === 'refund').map((row) => ({ date: row.date, amount: Number(row.amount), type: row.type })),
         categories: [...categoryTotals.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total).slice(0, 4),
       };
       const response = await coachWithGrok(input, snapshot, config?.grokApiKey ?? null, config?.grokModel ?? 'grok-3-mini');

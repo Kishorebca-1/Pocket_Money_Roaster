@@ -48,8 +48,8 @@ describe('authentication boundaries', () => {
     expect(res.body.expense).toBeNull();
   });
 
-  it('returns AUTH_NOT_CONFIGURED when a token is sent while Supabase env is missing', async () => {
-    const { app } = createTestContext({ config: { supabaseUrl: null, supabasePublishableKey: null } });
+  it('returns AUTH_NOT_CONFIGURED when a token is sent while Neon Auth env is missing', async () => {
+    const { app } = createTestContext({ config: { neonAuthUrl: null } });
     const res = await request(app).get('/api/expenses').set(authHeader()).expect(503);
     expect(res.body.error.code).toBe('AUTH_NOT_CONFIGURED');
     // Guest AI still works because no auth header is needed.
@@ -345,18 +345,14 @@ describe('API error handling and security middleware', () => {
     expect(JSON.stringify(res.body)).not.toContain('network down');
   });
 
-  it('ships RLS-enabled migrations for both application tables', () => {
+  it('ships Neon PostgreSQL schema for core tables and SMS webhook RPC', () => {
     const sql = readFileSync(
-      fileURLToPath(new URL('../../../supabase/migrations/0001_init.sql', import.meta.url)),
+      fileURLToPath(new URL('../../../db/neon_schema.sql', import.meta.url)),
       'utf8',
     ).toLowerCase();
-    for (const table of ['expenses', 'allowances']) {
-      expect(sql).toContain(`alter table public.${table} enable row level security`);
-      for (const policy of ['select', 'insert', 'update', 'delete']) {
-        expect(sql).toMatch(new RegExp(`create policy "${table}_${policy}_own"`));
-      }
+    for (const table of ['expenses', 'allowances', 'sms_devices', 'sms_transactions']) {
+      expect(sql).toContain(`create table if not exists public.${table}`);
     }
-    expect(sql).toContain('(select auth.uid()) = user_id');
-    expect(sql.match(/with check \(\(select auth\.uid\(\)\) = user_id\)/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(sql).toContain('create or replace function public.ingest_sms_webhook');
   });
 });
